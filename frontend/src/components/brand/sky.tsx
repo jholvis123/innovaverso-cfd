@@ -23,7 +23,15 @@ const lightTints: Record<Accent, { sparkles: string[]; glow: string }> = {
  * El fondo se pinta una vez por tamaño. Las órbitas se mueven en una capa independiente.
  * Con `aside`, la galaxia queda a la derecha, para páginas con el contenido al centro.
  */
-export function Sky({ className, aside = false }: { className?: string; aside?: boolean }) {
+export function Sky({
+  className,
+  aside = false,
+  backgroundOnly = false,
+}: {
+  className?: string;
+  aside?: boolean;
+  backgroundOnly?: boolean;
+}) {
   const { accent, theme } = useBrand();
   const ref = useRef<HTMLCanvasElement>(null);
 
@@ -34,11 +42,11 @@ export function Sky({ className, aside = false }: { className?: string; aside?: 
       const current = `${canvas.clientWidth}x${canvas.clientHeight}`;
       if (current === size) return;
       size = current;
-      paint(canvas, accent, theme, aside);
+      paint(canvas, accent, theme, aside, backgroundOnly);
     });
     observer.observe(canvas);
     return () => observer.disconnect();
-  }, [accent, theme, aside]);
+  }, [accent, theme, aside, backgroundOnly]);
 
   return (
     <>
@@ -47,12 +55,18 @@ export function Sky({ className, aside = false }: { className?: string; aside?: 
         aria-hidden
         className={cn('galaxy pointer-events-none absolute inset-0 size-full', className)}
       />
-      <Orbit aside={aside} />
+      {!backgroundOnly && <Orbit aside={aside} />}
     </>
   );
 }
 
-function paint(canvas: HTMLCanvasElement, accent: Accent, theme: Theme, aside: boolean): void {
+function paint(
+  canvas: HTMLCanvasElement,
+  accent: Accent,
+  theme: Theme,
+  aside: boolean,
+  backgroundOnly: boolean,
+): void {
   const [width, height] = [canvas.clientWidth, canvas.clientHeight];
   const context = canvas.getContext('2d');
   if (!context || !width || !height) return;
@@ -80,6 +94,7 @@ function paint(canvas: HTMLCanvasElement, accent: Accent, theme: Theme, aside: b
   for (let i = 0; i < (width * height) / 1100; i++)
     dot(random() * width, random() * height, 0.4 + random() * 0.7, 0.12 + random() * 0.4, i);
 
+  if (backgroundOnly) return;
   const wide = width > 700;
   const [cx, cy, radius] = wide
     ? [width * (aside ? 0.84 : 0.47), aside ? 150 : 84, 235]

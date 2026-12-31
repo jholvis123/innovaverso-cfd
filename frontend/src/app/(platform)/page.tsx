@@ -1,6 +1,7 @@
 import { isStaff, roleLabels, type SessionInfo } from '@innovaverso/contracts';
 import { AppWindow, Globe, KeyRound, Trophy } from 'lucide-react';
 import { Sky } from '@/components/brand/sky';
+import { StarShow } from '@/components/effects/star-show';
 import { BoardPreview } from '@/components/platform/board-preview';
 import { EnterPage } from '@/components/platform/enter-page';
 import { ButtonLink } from '@/components/ui/button';
@@ -40,21 +41,26 @@ export default async function LandingPage() {
   const categories = new Set(packItems.map((item) => item.category));
   return (
     <>
-      <section className="relative overflow-hidden">
-        <Sky aside />
+      <section className="showcase relative overflow-hidden">
+        <Sky backgroundOnly />
         <div className="wrap relative pt-10 pb-12 sm:pt-16">
-          <h1 className="display max-w-[760px] text-[40px] leading-[1.05] sm:text-[64px]">
-            Crea la página de retos CTF de tu organización
-          </h1>
-          <p className="mt-5 max-w-[640px] text-lg">
-            Para empresas, institutos, colegios y universidades. Elige tu dirección, pon tu marca y abre tu
-            evento con {packItems.length} retos listos en {categories.size} categorías.
-          </p>
-          <div className="mt-7 flex flex-wrap gap-3">
-            <ButtonLink href="/crear" look="primary">
-              Crear mi página
-            </ButtonLink>
-            {!user && <ButtonLink href="/entrar">Entrar a mis páginas</ButtonLink>}
+          <div className="hero-stage">
+            <div className="hero-copy">
+              <h1 className="display max-w-[760px] text-[40px] leading-[1.05] sm:text-[64px]">
+                Crea la página de <span>retos CTF</span> de tu organización
+              </h1>
+              <p className="mt-5 max-w-[640px] text-lg">
+                Para empresas, institutos, colegios y universidades. Elige tu dirección, pon tu marca y abre
+                tu evento con {packItems.length} retos listos en {categories.size} categorías.
+              </p>
+              <div className="mt-7 flex flex-wrap gap-3">
+                <ButtonLink href="/crear" look="primary">
+                  Crear mi página
+                </ButtonLink>
+                {!user && <ButtonLink href="/entrar">Entrar a mis páginas</ButtonLink>}
+              </div>
+            </div>
+            <StarShow />
           </div>
           {user && <MyPages name={user.name} organizations={organizations} />}
           <BoardPreview
