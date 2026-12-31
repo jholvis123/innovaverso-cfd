@@ -67,7 +67,7 @@ export async function createPage(page: Page): Promise<CreatedPage> {
  */
 export async function quickPage(
   page: Page,
-  options: { mode?: 'teams' | 'individual'; pack?: 'starter' | 'empty' } = {},
+  options: { mode?: 'teams' | 'individual'; pack?: 'starter' | 'empty'; divisions?: string[] } = {},
 ): Promise<CreatedPage> {
   const slug = unique('prueba');
   const name = `Colegio ${slug}`;
@@ -87,6 +87,7 @@ export async function quickPage(
       endsAt: new Date(Date.now() + 5 * 3_600_000).toISOString(),
       mode: options.mode ?? 'individual',
       registration: 'code',
+      divisions: options.divisions ?? [],
     },
     account: { name: 'Quien organiza', ...owner },
   });
@@ -123,7 +124,7 @@ export async function signIn(page: Page, slug: string, login: string, secret: st
   await page.waitForURL((url) => url.pathname !== '/entrar');
 }
 
-/** Se inscribe con el código en un evento individual. */
+/** Se inscribe con el código, sin elegir equipo. */
 export async function joinAlone(page: Page, org: CreatedPage, name: string) {
   const person = { username: unique('persona').replace('-', ''), password: password() };
   await page.goto(orgUrl(org.slug, `/registro#${org.joinCode}`));

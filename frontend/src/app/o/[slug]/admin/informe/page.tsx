@@ -92,7 +92,7 @@ export default async function ReportPage({ params }: { params: Promise<{ slug: s
                 >
                   {divisions.map((division) => (
                     <tr key={division.name}>
-                      <th scope="row" className="min-w-28 font-semibold wrap-anywhere">
+                      <th scope="row" className="min-w-36 font-semibold wrap-anywhere">
                         {division.name}
                       </th>
                       <td className="text-right max-sm:hidden">{formatNumber(division.teams)}</td>

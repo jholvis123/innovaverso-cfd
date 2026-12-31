@@ -51,7 +51,7 @@ export function PageReady(props: {
           <h3 className="font-bold">Código para participar</h3>
           <div className="mt-2 flex flex-wrap items-center gap-2.5">
             <code className="rounded-[10px] bg-soft px-4 py-2 font-mono text-xl tracking-wider">{code}</code>
-            <CopyButton text={link} label="Copiar enlace con el código" />
+            <CopyButton text={link} label="Copiar enlace con código" />
           </div>
           <p className="mt-1.5 text-muted text-note">Compártelo cuando quieras abrir la inscripción.</p>
         </div>

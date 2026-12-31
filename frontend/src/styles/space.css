@@ -130,6 +130,13 @@
   top: 150px;
   left: 84%;
 }
+/* Un título largo pasa por encima de la galaxia: un borde del color del fondo lo separa de las estrellas. */
+.cosmic-orbit ~ div h1 {
+  text-shadow:
+    0 0 3px var(--bg),
+    0 0 10px var(--bg),
+    0 0 18px var(--bg);
+}
 .orbit-plane,
 .orbit-ring,
 .orbit-core,

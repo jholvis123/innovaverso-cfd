@@ -17,8 +17,9 @@ export function SignInForm(props: { path: string; returnTo: string; identifierLa
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    // Recarga completa: toda la página cambia según quién entra.
-    if (await signIn.run()) window.location.assign(returnTo);
+    // Recarga completa: toda la página cambia según quién entra. Lo que va detrás de `#`, como el código
+    // de un equipo, no llega al servidor: solo se puede conservar aquí.
+    if (await signIn.run()) window.location.assign(returnTo + window.location.hash);
   };
   const { fields = {} } = signIn.error ?? {};
   const hasFields = Object.keys(fields).length > 0;

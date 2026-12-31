@@ -118,7 +118,7 @@ function JoinCode({ code }: { code: string }) {
     <Panel className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-3 py-4 sm:py-4">
       <span className="font-bold">Código para inscribirse</span>
       <code className="font-mono text-xl tracking-wider">{text}</code>
-      <span className="ml-auto">
+      <span className="sm:ml-auto">
         <CopyInvite code={text} />
       </span>
     </Panel>
