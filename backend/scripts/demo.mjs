@@ -1,10 +1,10 @@
 // Crea una página con datos inventados para conocer la plataforma: http://ejemplo.localhost:3000
 // Se puede repetir: borra la página de ejemplo anterior y la vuelve a crear con el evento en marcha.
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import pg from 'pg';
-import { root } from './lib/env.mjs';
+import { filesDir, root } from './lib/env.mjs';
 import { migrate, prepare, runOnce, typescript } from './lib/services.mjs';
 
 const slug = 'ejemplo';
@@ -99,11 +99,13 @@ async function removePrevious() {
     throw new Error(`Ya hay una organización real en la dirección «${slug}». No se cambió nada.`);
   const people = await database.query('select user_id from memberships where org_id = $1', [known]);
   await database.query('delete from organizations where id = $1', [known]);
+  // Quien se inscribe sin correo lleva uno interno, con el identificador de su organización.
   await database.query(
-    `delete from users where id = any($1) and email like '%@ejemplo.invalid'
+    `delete from users where id = any($1) and (email like '%@ejemplo.invalid' or email like $2)
      and not exists (select 1 from memberships where user_id = users.id)`,
-    [people.rows.map((row) => row.user_id)],
+    [people.rows.map((row) => row.user_id), `%@${known}.users.invalid`],
   );
+  rmSync(join(filesDir(), known), { recursive: true, force: true });
 }
 
 /** Una persona que usa la página de ejemplo desde su navegador. */
