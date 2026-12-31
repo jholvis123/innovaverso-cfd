@@ -10,12 +10,12 @@ import {
 } from '@innovaverso/contracts';
 import { Controller, Get, Header, HttpCode, Param, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, asc, count, countDistinct, desc, eq, ilike, min, or } from 'drizzle-orm';
 import type { z } from 'zod';
 import { Access } from '../core/access.js';
 import { Org, type OrgContext } from '../core/context.js';
 import { Database } from '../core/database.js';
-import { auditLog, challenges, memberships, participants, submissions } from '../database/schema.js';
+import { auditLog, challenges, memberships, participants, solves, submissions } from '../database/schema.js';
 import { ScoreboardService } from '../scoreboard/scoreboard.service.js';
 import { toCsv } from './csv.js';
 import { OverviewService } from './overview.service.js';
@@ -108,33 +108,42 @@ export class ReportsController {
   @Get('report')
   async report(@Org() ctx: OrgContext): Promise<Report> {
     const score = await this.scoreboard.score(ctx, true);
-    const rows = await this.db.org(ctx.org.id, (tx) =>
-      tx
-        .select({
-          id: challenges.id,
-          name: challenges.name,
-          category: challenges.category,
-          difficulty: challenges.difficulty,
-          tried: sql<number>`(select count(distinct s.team_id)::int from submissions s where s.challenge_id = ${challenges.id})`,
-          attempts: tx.$count(submissions, eq(submissions.challengeId, challenges.id)),
-          first: sql<
-            string | null
-          >`(select min(s.created_at) from solves s where s.challenge_id = ${challenges.id})`,
-        })
+    const { rows, sent, first } = await this.db.org(ctx.org.id, async (tx) => ({
+      rows: await tx
+        .select()
         .from(challenges)
         .where(and(eq(challenges.eventId, ctx.event.id), eq(challenges.state, 'visible')))
         .orderBy(asc(challenges.category), asc(challenges.points)),
-    );
+      sent: await tx
+        .select({ id: submissions.challengeId, attempts: count(), tried: countDistinct(submissions.teamId) })
+        .from(submissions)
+        .where(eq(submissions.eventId, ctx.event.id))
+        .groupBy(submissions.challengeId),
+      first: await tx
+        .select({ id: solves.challengeId, at: min(solves.createdAt) })
+        .from(solves)
+        .where(eq(solves.eventId, ctx.event.id))
+        .groupBy(solves.challengeId),
+    }));
     const total = score.teams.length;
     const average = (values: number[]) =>
       values.length === 0 ? 0 : values.reduce((sum, value) => sum + value, 0) / values.length;
-    const list = rows.map(({ first, ...row }) => ({
-      ...row,
-      solves: score.challenges.get(row.id)?.solves ?? 0,
-      firstSolveMinutes: first
-        ? Math.max(0, Math.round((new Date(first).getTime() - ctx.event.startsAt.getTime()) / 60_000))
-        : null,
-    }));
+    const list = rows.map(({ id, name, category, difficulty }) => {
+      const numbers = sent.find((row) => row.id === id);
+      const firstAt = first.find((row) => row.id === id)?.at;
+      return {
+        id,
+        name,
+        category,
+        difficulty,
+        solves: score.challenges.get(id)?.solves ?? 0,
+        tried: numbers?.tried ?? 0,
+        attempts: numbers?.attempts ?? 0,
+        firstSolveMinutes: firstAt
+          ? Math.max(0, Math.round((firstAt.getTime() - ctx.event.startsAt.getTime()) / 60_000))
+          : null,
+      };
+    });
     return {
       teams: total,
       challenges: list,

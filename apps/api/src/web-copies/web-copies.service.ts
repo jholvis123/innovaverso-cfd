@@ -27,13 +27,13 @@ export class WebCopiesService {
     return `${ctx.event.answerPrefix}{${this.secretOf(challengeId, owner)}}`;
   }
 
-  /** Abre la copia del equipo, o la reinicia si `fresh`. Quien organiza tiene su propia copia de prueba. */
-  async open(ctx: OrgContext, challenge: ChallengeRow, owner: string, fresh: boolean): Promise<WebCopy> {
+  /** Abre la copia del equipo. Quien organiza tiene la suya, de prueba. */
+  async open(ctx: OrgContext, challenge: ChallengeRow, owner: string): Promise<WebCopy> {
     const id = derive(this.config.answersSecret, `copia:${challenge.id}:${owner}`, 26);
     const { controlUrl, secret } = this.config.challenges;
     try {
       const response = await fetch(`${controlUrl}/_control/copies/${id}`, {
-        method: fresh ? 'POST' : 'PUT',
+        method: 'PUT',
         headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' },
         body: JSON.stringify({
           template: challenge.template,

@@ -92,14 +92,7 @@ export class ChallengesController {
   @Post('challenges/:id/copy')
   @HttpCode(200)
   openCopy(@Org() ctx: OrgContext, @Param('id', id) challenge: string): Promise<WebCopy> {
-    return this.challenges.openCopy(ctx, challenge, false);
-  }
-
-  /** Vuelve a dejar la copia como estaba al principio. */
-  @Post('challenges/:id/copy/restart')
-  @HttpCode(200)
-  restartCopy(@Org() ctx: OrgContext, @Param('id', id) challenge: string): Promise<WebCopy> {
-    return this.challenges.openCopy(ctx, challenge, true);
+    return this.challenges.openCopy(ctx, challenge);
   }
 
   /** Siempre se descarga, nunca se abre en el navegador: un archivo HTML no puede actuar como parte de la página. */

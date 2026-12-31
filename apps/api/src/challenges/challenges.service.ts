@@ -215,7 +215,7 @@ export class ChallengesService {
     });
   }
 
-  async openCopy(ctx: OrgContext, id: string, fresh: boolean): Promise<WebCopy> {
+  async openCopy(ctx: OrgContext, id: string): Promise<WebCopy> {
     if (!staff(ctx)) requireRunning(ctx);
     const owner = staff(ctx) ? `prueba:${ctx.member!.id}` : requireTeam(ctx).id;
     const challenge = await this.db.org(ctx.org.id, async (tx) => {
@@ -224,7 +224,7 @@ export class ChallengesService {
       if (!staff(ctx)) await this.requireUnlocked(tx, ctx, id);
       return row;
     });
-    return this.copies.open(ctx, challenge, owner, fresh);
+    return this.copies.open(ctx, challenge, owner);
   }
 
   /** Archivo de un reto que esta persona puede ver. */

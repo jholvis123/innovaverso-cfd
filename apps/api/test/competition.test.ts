@@ -337,8 +337,7 @@ describe('retos web', () => {
     const org = await api.createOrganization();
     const challenge = await org.addChallenge({ ...web, answers: [] });
     const [ana, beto] = [await org.join('Ana'), await org.join('Beto')];
-    const open = async (who: Browser, route = '') =>
-      ok(await who.post(org.path(`/challenges/${challenge}/copy${route}`)));
+    const open = async (who: Browser) => ok(await who.post(org.path(`/challenges/${challenge}/copy`)));
     const [forAna, forBeto] = [await open(ana), await open(beto)];
     expect(forAna.url).toMatch(/^http:\/\/[a-z2-7]{26}\.retos\.test\/$/);
     expect(forAna.url).not.toBe(forBeto.url);
@@ -362,9 +361,6 @@ describe('retos web', () => {
     expect(alerts).toMatchObject([
       { kind: 'shared_answer', detail: '1 equipo envió la respuesta de otro equipo. Míralo en los envíos.' },
     ]);
-
-    await open(ana, '/restart');
-    expect(api.copyRequests.at(-1)!.method).toBe('POST');
   });
 });
 

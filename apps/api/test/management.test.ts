@@ -268,6 +268,41 @@ describe('resumen e informes', () => {
     expect(ok(await org.owner.get(org.path('/admin/submissions?result=correct'))).total).toBe(2);
   });
 
+  it('avisa de un reto sin aciertos y de otro que casi nadie puede abrir, y quita sus requisitos', async () => {
+    const org = await api.createOrganization();
+    const hard = await org.addChallenge({ name: 'Muralla' });
+    await org.addChallenge({ name: 'Torre', requires: [hard] });
+    const people = await Promise.all(Array.from({ length: 4 }, () => org.join()));
+    for (let round = 0; round < 3; round++)
+      await Promise.all(people.map((person) => answer(org, person, hard, `flag{${round}}`)));
+    const alerts = async () => ok<Overview>(await org.owner.get(org.path('/admin/overview'))).alerts;
+    expect(await alerts()).toMatchObject([
+      {
+        kind: 'no_solves',
+        title: 'Muralla',
+        detail: '12 intentos y ningún acierto. Revisa la respuesta o añade una pista.',
+      },
+      {
+        kind: 'locked_for_most',
+        title: 'Torre',
+        detail: 'Solo 0 de 4 equipos pueden abrirlo: exige resolver antes «Muralla».',
+        fix: 'remove_requirements',
+      },
+    ]);
+    const { challengeId } = (await alerts())[1]!;
+    ok(await org.owner.post(org.path(`/admin/alerts/${challengeId}/remove-requirements`)));
+    expect((await alerts()).map((alert) => alert.kind)).toEqual(['no_solves']);
+  });
+
+  it('avisa si el evento no tiene ningún reto publicado', async () => {
+    const org = await api.createOrganization();
+    await org.addChallenge({ state: 'draft' });
+    const { alerts } = ok<Overview>(await org.owner.get(org.path('/admin/overview')));
+    expect(alerts).toMatchObject([
+      { kind: 'no_visible_challenges', detail: 'Los participantes no ven ningún reto.' },
+    ]);
+  });
+
   it('cuenta lo que pasa y agrupa los envíos en el tiempo', async () => {
     const org = await api.createOrganization();
     const challenge = await org.addChallenge({ category: 'Web' });
