@@ -158,8 +158,10 @@ test('cambia la marca y los datos quedan en la página', async ({ browser }) => 
   const org = await quickPage(organizer);
   await organizer.goto(orgUrl(org.slug, '/admin/marca'));
   await organizer.getByLabel('Nombre de la organización').fill('Instituto Illimani');
-  await organizer.getByRole('radio', { name: 'Granate' }).check();
-  await organizer.getByRole('radio', { name: 'Claro' }).check();
+  await organizer.getByRole('radio', { name: 'Granate' }).click();
+  await expect(organizer.getByRole('radio', { name: 'Granate' })).toBeChecked();
+  await organizer.getByRole('radio', { name: 'Claro' }).click();
+  await expect(organizer.getByRole('radio', { name: 'Claro' })).toBeChecked();
   await organizer
     .getByLabel('Logotipo', { exact: false })
     .or(organizer.locator('input[type=file]'))

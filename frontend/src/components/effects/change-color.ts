@@ -20,5 +20,6 @@ export function changeColor(target: Element | null, night: boolean, apply: () =>
   void import('./color-wave').then((module) => {
     effects = module;
     if (target.isConnected) module.colorWave(target, night, apply);
+    else apply();
   }, apply);
 }

@@ -85,6 +85,13 @@ export function colorWave(target: Element, night: boolean, update: () => void) {
   let transition: ViewTransition | undefined;
   let reveal: Animation | undefined;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  let applied = false;
+  // El cambio se aplica siempre, aunque otra onda interrumpa esta antes de que empiece.
+  const apply = () => {
+    if (applied) return;
+    applied = true;
+    flushSync(update);
+  };
   const clear = () => {
     if (cancel !== interrupt) return;
     cancel = undefined;
@@ -98,13 +105,13 @@ export function colorWave(target: Element, night: boolean, update: () => void) {
   const interrupt = () => {
     transition?.skipTransition();
     clear();
+    apply();
   };
   cancel = interrupt;
   motion.addEventListener('change', interrupt);
   const show = () => {
-    if (cancel !== interrupt) return;
-    flushSync(update);
-    document.body.append(ash.canvas);
+    apply();
+    if (cancel === interrupt) document.body.append(ash.canvas);
   };
   if (typeof document.startViewTransition !== 'function') {
     show();
