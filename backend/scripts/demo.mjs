@@ -72,11 +72,16 @@ const { createApp } = await import('../api/dist/create-app.js');
 const app = await createApp(new Config(process.env, root), { logger: ['error'] });
 
 try {
-  await removePrevious();
+  const previous = await removePrevious();
   await app.listen(0, '127.0.0.1');
   const accounts = await createPage();
   await fillEvent();
   writeFileSync(recordFile, `${JSON.stringify(accounts, null, 2)}\n`, { mode: 0o600 });
+  // Si la plataforma está encendida, este aviso hace que olvide la página anterior sin esperar.
+  if (previous)
+    await database.query("select pg_notify('live', $1)", [
+      JSON.stringify({ orgId: previous, message: { type: 'event' } }),
+    ]);
   const address = `${process.env.APP_PROTOCOL}://${slug}.${process.env.APP_DOMAIN}`;
   console.log(`\nPágina de ejemplo lista: ${address}\n`);
   console.table({
@@ -90,10 +95,10 @@ try {
   await stop();
 }
 
-/** Solo borra la página que creó este mismo programa. */
+/** Solo borra la página que creó este mismo programa. Devuelve su identificador, si la había. */
 async function removePrevious() {
   const { rows } = await database.query('select id from organizations where slug = $1', [slug]);
-  if (rows.length === 0) return;
+  if (rows.length === 0) return null;
   const known = existsSync(recordFile) && JSON.parse(readFileSync(recordFile, 'utf8')).organizationId;
   if (known !== rows[0].id)
     throw new Error(`Ya hay una organización real en la dirección «${slug}». No se cambió nada.`);
@@ -106,6 +111,7 @@ async function removePrevious() {
     [people.rows.map((row) => row.user_id), `%@${known}.users.invalid`],
   );
   rmSync(join(filesDir(), known), { recursive: true, force: true });
+  return known;
 }
 
 /** Una persona que usa la página de ejemplo desde su navegador. */
