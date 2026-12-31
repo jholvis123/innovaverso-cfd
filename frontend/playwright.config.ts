@@ -9,6 +9,8 @@ export default defineConfig({
   // Cada prueba crea su propia organización: pueden ir a la vez.
   fullyParallel: true,
   workers: 3,
+  // Una de las pruebas crea un archivo de 100 MB: solo se guarda lo que ayude a entender un fallo.
+  preserveOutput: 'failures-only',
   timeout: 90_000,
   expect: { timeout: 15_000 },
   reporter: 'list',
