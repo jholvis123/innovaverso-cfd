@@ -3,6 +3,7 @@ import {
   type AnswerRule,
   type Difficulty,
   findWebTemplate,
+  type PackItem,
   type WebTemplateId,
 } from '@innovaverso/contracts';
 import { starryPng, tcpCapture, zip } from './formats.js';
@@ -47,6 +48,17 @@ export function buildStarterPack(prefix: string, now = new Date()): PackChalleng
     reservedNames(),
   ];
 }
+
+let list: PackItem[] | undefined;
+export const starterPackList = (): PackItem[] => {
+  list ??= buildStarterPack('flag').map(({ name, category, difficulty, points }) => ({
+    name,
+    category,
+    difficulty,
+    points,
+  }));
+  return list;
+};
 
 const exact = (value: string): AnswerRule => ({ kind: 'exact', value, tolerant: false });
 const text = (content: string) => Buffer.from(content, 'utf8');

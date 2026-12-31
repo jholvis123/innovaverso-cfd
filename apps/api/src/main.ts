@@ -8,7 +8,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const config = new Config(process.env, root);
 const docs = process.env.NODE_ENV !== 'production';
 const app = await createApp(config, { docs });
-await app.listen(config.port);
+await app.listen(config.port, config.host);
 new Logger('API').log(
-  `Lista en http://127.0.0.1:${config.port}/api/v1${docs ? `, documentación en http://127.0.0.1:${config.port}/docs` : ''}`,
+  `Lista en http://${config.host}:${config.port}/api/v1${docs ? `, documentación en http://${config.host}:${config.port}/docs` : ''}`,
 );

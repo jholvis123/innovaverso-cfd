@@ -36,6 +36,13 @@ describe('crear una página', () => {
     expect(Buffer.from(await download.arrayBuffer()).readUInt32LE(0)).toBe(0xa1b2c3d4);
   });
 
+  it('la lista pública del paquete no adelanta enunciados, pistas ni respuestas', async () => {
+    const items = ok<object[]>(await api.browser().get('/starter-pack'));
+    expect(items).toHaveLength(15);
+    for (const item of items)
+      expect(Object.keys(item).sort()).toEqual(['category', 'difficulty', 'name', 'points']);
+  });
+
   it('con la sesión abierta no pide otra cuenta', async () => {
     const first = await api.createOrganization();
     const second = newOrganization({ account: undefined });

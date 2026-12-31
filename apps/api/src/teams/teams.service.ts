@@ -119,6 +119,7 @@ export class TeamsService {
         joinCode: team.joinCode,
         isCaptain: ctx.participant!.isCaptain,
         hintsCost: spent!.total,
+        totalTeams: ranking.teams.length,
       };
     });
   }

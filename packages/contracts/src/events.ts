@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { dateSchema, lineSchema, textSchema } from './common.js';
+import { dateSchema, idSchema, lineSchema, textSchema } from './common.js';
 
 export const EVENT_MODES = ['teams', 'individual'] as const;
 export type EventMode = (typeof EVENT_MODES)[number];
@@ -37,13 +37,11 @@ export function eventPhase(event: EventClock, now: Date = new Date()): EventPhas
   return event.paused ? 'paused' : 'running';
 }
 
-const divisionsSchema = z
-  .array(lineSchema(1, 40))
-  .max(40, 'Usa como máximo 40 divisiones')
-  .refine(
-    (names) => new Set(names.map((name) => name.toLowerCase())).size === names.length,
-    'Hay divisiones repetidas',
-  );
+const maxDivisions = 40;
+const tooManyDivisions = `Usa como máximo ${maxDivisions} divisiones`;
+const repeatedDivisions = 'Hay divisiones repetidas';
+const areDifferent = (names: string[]) =>
+  new Set(names.map((name) => name.toLowerCase())).size === names.length;
 
 const eventFields = z.object({
   name: lineSchema(3, 80),
@@ -58,7 +56,13 @@ const endsAfterStart = (event: { startsAt: string; endsAt: string }) =>
 const endError = { path: ['endsAt'], error: 'Tiene que terminar después de empezar' };
 
 export const newEventSchema = eventFields
-  .extend({ divisions: divisionsSchema.default([]) })
+  .extend({
+    divisions: z
+      .array(lineSchema(1, 40))
+      .max(maxDivisions, tooManyDivisions)
+      .refine(areDifferent, repeatedDivisions)
+      .default([]),
+  })
   .refine(endsAfterStart, endError);
 export type NewEventInput = z.input<typeof newEventSchema>;
 export type NewEvent = z.output<typeof newEventSchema>;
@@ -66,7 +70,11 @@ export type NewEvent = z.output<typeof newEventSchema>;
 export const eventSettingsSchema = eventFields
   .extend({
     description: textSchema(4000),
-    maxTeamSize: z.number('Escribe un número').int().min(1, 'Usa al menos 1').max(20, 'Usa como máximo 20'),
+    maxTeamSize: z
+      .number('Escribe un número')
+      .int('Usa un número entero')
+      .min(1, 'Usa al menos 1')
+      .max(20, 'Usa como máximo 20'),
     /** El marcador público deja de moverse a partir de esta hora. */
     freezeAt: dateSchema.nullable(),
     /** El marcador se puede ver sin entrar. */
@@ -77,7 +85,10 @@ export const eventSettingsSchema = eventFields
       .trim()
       .regex(/^[A-Za-z0-9_]{1,20}$/, 'Usa de 1 a 20 letras sin tildes, números o guion bajo'),
     /** Se conservan las que ya existen (con `id`), se crean las nuevas y se quitan las que faltan. */
-    divisions: z.array(z.object({ id: z.uuid().optional(), name: lineSchema(1, 40) })).max(40),
+    divisions: z
+      .array(z.object({ id: idSchema.optional(), name: lineSchema(1, 40) }))
+      .max(maxDivisions, tooManyDivisions)
+      .refine((list) => areDifferent(list.map(({ name }) => name)), repeatedDivisions),
   })
   .refine(endsAfterStart, endError)
   .refine((event) => !event.freezeAt || new Date(event.freezeAt) < new Date(event.endsAt), {

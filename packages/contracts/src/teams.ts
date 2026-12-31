@@ -48,6 +48,8 @@ export interface MyTeam extends TeamDetail {
   isCaptain: boolean;
   /** Puntos gastados en pistas. */
   hintsCost: number;
+  /** Equipos que hay en el marcador. */
+  totalTeams: number;
 }
 
 export interface PersonCard {

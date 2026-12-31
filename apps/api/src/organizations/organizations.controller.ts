@@ -4,6 +4,7 @@ import {
   type CreateOrganization,
   createOrganizationSchema,
   type OrgProfile,
+  type PackItem,
   type SlugAvailability,
 } from '@innovaverso/contracts';
 import {
@@ -27,6 +28,7 @@ import { CurrentUser, Org, type OrgContext, type SessionUser } from '../core/con
 import { notFound } from '../core/errors.js';
 import { FileStorage } from '../files/file-storage.js';
 import { maxLogo, requireFile, SingleFile, type UploadedFileInfo } from '../files/uploads.js';
+import { starterPackList } from '../starter-pack/pack.js';
 import { logoVersion, OrganizationsService } from './organizations.service.js';
 
 @ApiTags('Crear una página')
@@ -38,6 +40,12 @@ export class OrganizationsController {
   @Get('slugs/:text')
   availability(@Param('text') text: string): Promise<SlugAvailability> {
     return this.organizations.availability(text.slice(0, 80));
+  }
+
+  /** Los retos que trae el paquete de inicio, sin sus respuestas. */
+  @Get('starter-pack')
+  starterPack(): PackItem[] {
+    return starterPackList();
   }
 
   /** Con la sesión abierta usa esa cuenta; si no, `account` crea una. */

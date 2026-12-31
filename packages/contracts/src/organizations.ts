@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { type Role, signUpSchema } from './accounts.js';
+import type { Difficulty } from './challenges.js';
 import { lineSchema, textSchema } from './common.js';
 import { type EventSummary, newEventSchema } from './events.js';
 
@@ -87,6 +88,14 @@ export const timeZoneSchema = z.string().refine((zone) => {
 export const PACKS = ['starter', 'empty'] as const;
 export type Pack = (typeof PACKS)[number];
 
+/** Reto del paquete de inicio, tal como se anuncia antes de crear la página. */
+export interface PackItem {
+  name: string;
+  category: string;
+  difficulty: Difficulty;
+  points: number;
+}
+
 export const createOrganizationSchema = z.object({
   kind: z.enum(ORG_KINDS, 'Elige el tipo de organización'),
   name: lineSchema(3, 80),
@@ -153,4 +162,10 @@ export interface MyOrganization {
   slug: string;
   name: string;
   role: Role;
+}
+
+/** Quién tiene la sesión abierta y a qué páginas pertenece. */
+export interface SessionInfo {
+  user: { name: string } | null;
+  organizations: MyOrganization[];
 }

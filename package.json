@@ -7,7 +7,7 @@
   "license": "UNLICENSED",
   "type": "module",
   "engines": {
-    "node": ">=22.18"
+    "node": ">=24.10"
   },
   "workspaces": [
     "packages/*",
@@ -15,6 +15,7 @@
   ],
   "scripts": {
     "dev": "node scripts/dev.mjs",
+    "start": "node scripts/start.mjs",
     "demo": "node scripts/demo.mjs",
     "build": "tsc -b && npm run build -w @innovaverso/web",
     "typecheck": "tsc -b && npm run typecheck -w @innovaverso/web",

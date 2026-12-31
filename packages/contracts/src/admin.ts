@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { ROLES, type Role } from './accounts.js';
 import type { AnswerRule, ChallengeFile, ChallengeState, Difficulty, Scoring } from './challenges.js';
 import { CHALLENGE_STATES } from './challenges.js';
-import { idSchema, lineSchema, pageQuerySchema, textSchema } from './common.js';
+import { dateSchema, idSchema, lineSchema, pageQuerySchema, textSchema } from './common.js';
 import type { Division, EventMode, EventPhase, EventSummary, Registration } from './events.js';
 import type { WebTemplateConfig, WebTemplateId } from './web-templates.js';
 
@@ -130,8 +130,16 @@ export interface AdminPerson {
 export const invitationSchema = z.object({
   role: z.enum(['player', 'author', 'admin']),
   note: textSchema(80),
-  maxUses: z.number().int().min(1, 'Usa al menos 1').max(1000, 'Usa como máximo 1.000'),
-  days: z.number().int().min(1, 'Usa al menos 1 día').max(90, 'Usa como máximo 90 días'),
+  maxUses: z
+    .number('Escribe un número')
+    .int('Usa un número entero')
+    .min(1, 'Usa al menos 1')
+    .max(1000, 'Usa como máximo 1.000'),
+  days: z
+    .number('Escribe un número')
+    .int('Usa un número entero')
+    .min(1, 'Usa al menos 1 día')
+    .max(90, 'Usa como máximo 90 días'),
 });
 export type InvitationInput = z.input<typeof invitationSchema>;
 
@@ -164,8 +172,8 @@ export const awardSchema = z.object({
   points: z
     .number('Escribe un número')
     .int('Usa un número entero')
-    .min(-100_000)
-    .max(100_000)
+    .min(-100_000, 'Quita como máximo 100.000')
+    .max(100_000, 'Da como máximo 100.000')
     .refine((points) => points !== 0, 'Escribe un número distinto de 0'),
   reason: lineSchema(2, 120),
 });
@@ -206,8 +214,8 @@ export interface EventListItem {
 export const copyEventSchema = z
   .object({
     name: lineSchema(3, 80),
-    startsAt: z.iso.datetime({ offset: true }),
-    endsAt: z.iso.datetime({ offset: true }),
+    startsAt: dateSchema,
+    endsAt: dateSchema,
     /** Copia los retos del evento actual, sin equipos ni respuestas enviadas. */
     copyChallenges: z.boolean(),
   })

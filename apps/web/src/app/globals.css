@@ -1,0 +1,336 @@
+@import "tailwindcss";
+
+/* Identidad de INNOVA VERSO. Cada página elige un color (data-accent) y un aspecto (data-theme). */
+:root,
+[data-theme="dark"] {
+  --bg: #10101c;
+  --panel: #161527;
+  --card: #1a182e;
+  --soft: #251e48;
+  --line: #3a3658;
+  --ink: #f7f5ff;
+  --muted: #bdb9d6;
+  --field: #716b9c;
+  --accent: #ae94fe;
+  --fill-1: #7851ed;
+  --fill-2: #5932cb;
+  --logo-1: #ae94fe;
+  --logo-2: #ffffff;
+  --star: #ffffff;
+  --good: #49e5bb;
+  --good-soft: #14322f;
+  --bad: #ffb59a;
+  --bad-soft: #3b2029;
+  color-scheme: dark;
+}
+[data-theme="light"] {
+  --bg: #f2f0fc;
+  --panel: #ffffff;
+  --card: #ffffff;
+  --soft: #e5defd;
+  --line: #d0c8ee;
+  --ink: #10101c;
+  --muted: #55516a;
+  --field: #8379aa;
+  --accent: #5932cb;
+  --fill-1: #7851ed;
+  --fill-2: #5932cb;
+  --logo-1: #7851ed;
+  --logo-2: #10101c;
+  --star: var(--accent);
+  --good: #0a6a4c;
+  --good-soft: #d8f5ea;
+  --bad: #8a2f0c;
+  --bad-soft: #fde6da;
+  color-scheme: light;
+}
+[data-accent="garnet"] {
+  --fill-1: #b3294f;
+  --fill-2: #8a1c3b;
+  --accent: #ff9db4;
+  --soft: #3d1a2c;
+  --line: #533043;
+}
+[data-accent="garnet"][data-theme="light"] {
+  --accent: #8a1c3b;
+  --soft: #fbe0e8;
+  --line: #ecc9d4;
+}
+[data-accent="terracotta"] {
+  --fill-1: #bd541c;
+  --fill-2: #943c10;
+  --accent: #ffb48c;
+  --soft: #3c2219;
+  --line: #57392c;
+}
+[data-accent="terracotta"][data-theme="light"] {
+  --accent: #943c10;
+  --soft: #fde5d8;
+  --line: #efcfbd;
+}
+[data-accent="cobalt"] {
+  --fill-1: #2f62dc;
+  --fill-2: #2347a5;
+  --accent: #9dbdff;
+  --soft: #1a2a52;
+  --line: #2e4068;
+}
+[data-accent="cobalt"][data-theme="light"] {
+  --accent: #2347a5;
+  --soft: #dfe8fd;
+  --line: #c5d3f3;
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-card: var(--card);
+  --color-soft: var(--soft);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-field: var(--field);
+  --color-accent: var(--accent);
+  --color-fill: var(--fill-1);
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-white: #ffffff;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --font-sans: "Manrope Variable", system-ui, sans-serif;
+  --font-display: "Space Grotesk Variable", "Manrope Variable", sans-serif;
+  --font-mono: Consolas, ui-monospace, "SF Mono", Menlo, monospace;
+
+  --text-sm: 14px;
+  --text-sm--line-height: 1.5;
+  --text-note: 15px;
+  --text-note--line-height: 1.5;
+  --text-base: 16px;
+  --text-base--line-height: 1.55;
+}
+
+@layer base {
+  html {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    -webkit-text-size-adjust: 100%;
+  }
+  /* El campo que recibe el foco no queda detrás de la barra de guardar. */
+  html:has([data-action-bar]) {
+    scroll-padding-block: 24px 104px;
+  }
+  body {
+    min-height: 100dvh;
+    background: var(--bg);
+  }
+  button:not(:disabled),
+  summary,
+  label:has(input:is([type="radio"], [type="checkbox"], [type="file"])) {
+    cursor: pointer;
+  }
+  ::placeholder {
+    color: var(--muted);
+    opacity: 1;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+    border-radius: 8px;
+  }
+  [tabindex="-1"]:focus-visible {
+    outline: none;
+  }
+  input:is([type="radio"], [type="checkbox"]) {
+    flex: none;
+    border: 1.5px solid var(--field);
+    background: var(--bg) center / 75% no-repeat;
+    appearance: none;
+  }
+  input[type="radio"] {
+    border-radius: 50%;
+  }
+  input[type="radio"]:checked {
+    border: 5.5px solid var(--fill-1);
+    background-color: #ffffff;
+  }
+  input[type="checkbox"] {
+    border-radius: 6px;
+  }
+  input[type="checkbox"]:is(:checked, :indeterminate) {
+    border-color: var(--fill-1);
+    background-color: var(--fill-1);
+  }
+  input[type="checkbox"]:checked {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+  }
+  input[type="checkbox"]:indeterminate {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='4' stroke-linecap='round'%3E%3Cpath d='M5 12h14'/%3E%3C/svg%3E");
+  }
+  /* Con los colores forzados del sistema, el dibujo propio desaparece: manda el control de siempre. */
+  @media (forced-colors: active) {
+    input:is([type="radio"], [type="checkbox"]) {
+      appearance: auto;
+    }
+  }
+}
+
+@utility display {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+@utility wrap {
+  width: 100%;
+  max-width: 1304px;
+  margin-inline: auto;
+  padding-inline: 16px;
+  @variant sm {
+    padding-inline: 32px;
+  }
+}
+@utility bg-fill {
+  background-image: linear-gradient(100deg, var(--fill-1), var(--fill-2));
+}
+@utility bg-glow {
+  background-image: linear-gradient(100deg, var(--panel), var(--soft));
+}
+@utility tnum {
+  font-variant-numeric: tabular-nums;
+}
+@utility scroll-row {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+/* Cada reto es una estrella: apagada hasta que el equipo lo resuelve. */
+.star {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  margin: -5.5px;
+  border: 1.5px solid var(--muted);
+  border-radius: 50%;
+  background: var(--bg);
+}
+.star[data-lit] {
+  border: 0;
+  background: var(--star);
+  box-shadow: 0 0 14px 3px var(--accent);
+}
+.star[data-small] {
+  width: 7px;
+  height: 7px;
+  margin: -3.5px;
+  border-width: 1.2px;
+}
+.star[data-small][data-lit] {
+  box-shadow: 0 0 9px 2px var(--accent);
+}
+.star[data-fresh] {
+  background: var(--good);
+  box-shadow: 0 0 18px 5px var(--good);
+  animation: ignite 0.7s ease-out;
+}
+.star[data-current] {
+  width: 19px;
+  height: 19px;
+  margin: -9.5px;
+  box-shadow:
+    0 0 0 5px var(--bg),
+    0 0 0 6.5px var(--accent),
+    0 0 24px 8px var(--accent);
+}
+@keyframes ignite {
+  0% {
+    transform: scale(0);
+  }
+  60% {
+    transform: scale(2.2);
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@utility animate-appear {
+  animation: appear 0.18s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Textos que escribe la organización: enunciados, avisos y bienvenida. */
+.prose {
+  overflow-wrap: anywhere;
+}
+.prose > * + * {
+  margin-top: 0.85em;
+}
+.prose :is(h1, h2, h3, h4) {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.15em;
+  line-height: 1.25;
+}
+.prose a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.prose :is(ul, ol) {
+  padding-left: 1.3em;
+}
+.prose ul {
+  list-style: disc;
+}
+.prose ol {
+  list-style: decimal;
+}
+.prose code {
+  padding: 0.1em 0.35em;
+  border-radius: 6px;
+  background: var(--soft);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+.prose pre {
+  overflow-x: auto;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+}
+.prose pre code {
+  padding: 0;
+  background: none;
+  white-space: pre-wrap;
+}
+.prose blockquote {
+  padding-left: 14px;
+  border-left: 3px solid var(--accent);
+  color: var(--muted);
+}
+.prose table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.prose :is(th, td) {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  text-align: left;
+}

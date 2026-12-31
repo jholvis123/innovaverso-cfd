@@ -6,6 +6,8 @@ const secret = z.string().min(32, 'usa al menos 32 caracteres');
 const environment = z.object({
   APP_PROTOCOL: z.enum(['http', 'https']),
   APP_DOMAIN: z.string().min(1),
+  /** Solo la web habla con la API: por eso no se publica a la red. */
+  API_HOST: z.string().default('127.0.0.1'),
   API_PORT: z.coerce.number().int().default(4000),
   AUTH_SECRET: secret,
   DATABASE_URL: z.string().min(1),
@@ -33,6 +35,9 @@ export class Config {
   }
 
   readonly filesDir: string;
+  get host() {
+    return this.env.API_HOST;
+  }
   get port() {
     return this.env.API_PORT;
   }

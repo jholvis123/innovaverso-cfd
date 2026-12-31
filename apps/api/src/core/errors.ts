@@ -1,4 +1,4 @@
-import type { ApiErrorBody } from '@innovaverso/contracts';
+import { type ApiErrorBody, fieldErrors } from '@innovaverso/contracts';
 import {
   type ArgumentsHost,
   Catch,
@@ -65,13 +65,7 @@ export class ErrorFilter implements ExceptionFilter {
 /** Valida cuerpo, ruta y parámetros con los esquemas de `@innovaverso/contracts`. */
 export const validationPipe = new StandardSchemaValidationPipe({
   exceptionFactory: (issues) => {
-    const fields: Record<string, string> = {};
-    for (const issue of issues) {
-      const path = (issue.path ?? [])
-        .map((part) => String(typeof part === 'object' ? part.key : part))
-        .join('.');
-      fields[path] ??= issue.message;
-    }
+    const fields = fieldErrors(issues);
     const messages = Object.values(fields);
     const message = messages.length === 1 ? messages[0]! : `Hay ${messages.length} datos por corregir.`;
     return new ApiError(400, 'invalid', message, fields);

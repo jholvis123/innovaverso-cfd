@@ -3,8 +3,8 @@ import {
   type InvitationInfo,
   type Join,
   joinSchema,
-  type MyOrganization,
   newPasswordSchema,
+  type SessionInfo,
   signInSchema,
 } from '@innovaverso/contracts';
 import { Body, Controller, Delete, Get, HttpCode, Param, Post, Req, Res } from '@nestjs/common';
@@ -35,9 +35,7 @@ export class SessionController {
   /** Quién tiene la sesión abierta y qué páginas puede administrar o visitar. */
   @Get()
   @Access('public')
-  async show(
-    @CurrentUser() user: SessionUser | null,
-  ): Promise<{ user: { name: string } | null; organizations: MyOrganization[] }> {
+  async show(@CurrentUser() user: SessionUser | null): Promise<SessionInfo> {
     if (!user) return { user: null, organizations: [] };
     const list = await this.db.user(user.id, (tx) =>
       tx

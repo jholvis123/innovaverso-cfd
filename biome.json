@@ -7,12 +7,20 @@
     "formatter": { "quoteStyle": "single" },
     "parser": { "unsafeParameterDecoratorsEnabled": true }
   },
+  "css": { "parser": { "tailwindDirectives": true } },
   "linter": {
     "rules": {
       "style": { "useImportType": "off", "noNonNullAssertion": "off" }
     }
   },
   "overrides": [
+    {
+      "includes": ["apps/web/**"],
+      "linter": {
+        "domains": { "next": "recommended", "react": "recommended" },
+        "rules": { "complexity": { "noImportantStyles": "off" } }
+      }
+    },
     {
       "includes": ["**/test/**"],
       "linter": { "rules": { "suspicious": { "noExplicitAny": "off" } } }

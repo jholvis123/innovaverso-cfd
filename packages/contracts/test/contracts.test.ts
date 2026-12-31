@@ -6,6 +6,7 @@ import {
   eventSettingsSchema,
   formatNumber,
   formatSize,
+  formErrors,
   hasRole,
   isStaff,
   joinSchema,
@@ -114,24 +115,37 @@ describe('evento', () => {
     expect(eventPhase({ ...event, paused: true }, at('18:00:00'))).toBe('ended');
   });
 
+  const settings = {
+    ...event,
+    name: 'Reto',
+    mode: 'teams',
+    registration: 'code',
+    description: '',
+    maxTeamSize: 4,
+    publicScoreboard: false,
+    freezeAt: null,
+    answerPrefix: 'flag',
+    divisions: [],
+  };
+
   it('no deja congelar el marcador después del final', () => {
-    const settings = {
-      ...event,
-      name: 'Reto',
-      mode: 'teams',
-      registration: 'code',
-      description: '',
-      maxTeamSize: 4,
-      publicScoreboard: false,
-      answerPrefix: 'flag',
-      divisions: [],
-    };
     expect(eventSettingsSchema.safeParse({ ...settings, freezeAt: '2026-03-10T17:30:00Z' }).success).toBe(
       true,
     );
     expect(firstError(eventSettingsSchema, { ...settings, freezeAt: '2026-03-10T18:00:00Z' })).toBe(
       'Tiene que ser antes de que termine el evento',
     );
+  });
+
+  it('señala el campo exacto que hay que corregir', () => {
+    expect(formErrors(eventSettingsSchema, settings)).toEqual({});
+    const broken = { ...settings, maxTeamSize: Number.NaN, divisions: [{ name: 'Cuarto' }, { name: ' ' }] };
+    expect(formErrors(eventSettingsSchema, broken)).toEqual({
+      maxTeamSize: 'Escribe un número',
+      'divisions.1.name': 'Este dato es obligatorio',
+    });
+    const repeated = { ...settings, divisions: [{ name: 'Cuarto' }, { name: 'cuarto' }] };
+    expect(formErrors(eventSettingsSchema, repeated)).toEqual({ divisions: 'Hay divisiones repetidas' });
   });
 });
 

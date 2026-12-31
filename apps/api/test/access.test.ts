@@ -17,6 +17,7 @@ let routes: Route[];
 const publicRoutes = [
   'GET /health',
   'GET /slugs/{text}',
+  'GET /starter-pack',
   'POST /organizations',
   'GET /session',
   'POST /session',
