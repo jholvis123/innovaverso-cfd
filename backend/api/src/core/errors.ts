@@ -57,6 +57,9 @@ export class ErrorFilter implements ExceptionFilter {
       error instanceof HttpException ? error.getStatus() : (error as { status?: unknown } | null)?.status;
     const known = typeof status === 'number' ? generic[status] : undefined;
     if (known) return { statusCode: status as number, code: known[0], message: known[1] };
+    // Quien subía un archivo lo canceló o perdió la conexión: no es un fallo que haya que revisar.
+    if (error instanceof Error && error.message === 'Request aborted')
+      return { statusCode: 400, code: 'aborted', message: 'La subida se interrumpió.' };
     this.logger.error(error);
     return { statusCode: 500, code: 'internal', message: 'Algo falló de nuestro lado. Vuelve a intentarlo.' };
   }

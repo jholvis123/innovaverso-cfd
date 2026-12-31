@@ -5,7 +5,7 @@ import { headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import { cache } from 'react';
 
-const apiUrl = process.env.API_URL ?? 'http://127.0.0.1:4000';
+export const apiUrl = process.env.API_URL ?? 'http://127.0.0.1:4000';
 
 /** Catálogo público común: nunca se reenvían cookies ni información de una organización. */
 export async function starterPack(): Promise<PackItem[]> {
