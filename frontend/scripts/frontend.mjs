@@ -8,7 +8,9 @@ if (!['dev', 'build', 'start'].includes(mode)) throw new Error('Usa dev, build o
 const web = join(import.meta.dirname, '..');
 const local = join(web, '.env.local');
 if (existsSync(local)) process.loadEnvFile(local);
-const port = new URL(`http://${process.env.APP_DOMAIN ?? 'localhost:3000'}`).port || '80';
+// Un dominio propio no lleva puerto: ahí responde el servidor con HTTPS que va delante.
+const port =
+  process.env.WEB_PORT || new URL(`http://${process.env.APP_DOMAIN ?? 'localhost:3000'}`).port || '3000';
 const run = (cwd, args) => {
   const result = spawnSync(process.execPath, args, { cwd, stdio: 'inherit' });
   if (result.error) throw result.error;
@@ -19,4 +21,6 @@ run(web, [
   join(web, 'node_modules/next/dist/bin/next'),
   mode,
   ...(mode === 'build' ? [] : ['-p', port, '-H', 'localhost']),
+  // Los proxys guardan sus conexiones hasta dos minutos: si Next las cerrara antes, alguna petición fallaría.
+  ...(mode === 'start' ? ['--keepAliveTimeout', '125000'] : []),
 ]);

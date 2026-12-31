@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { readFileSync, watch } from 'node:fs';
+import { existsSync, readFileSync, watch } from 'node:fs';
 import { connect } from 'node:net';
+import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { parseEnv } from 'node:util';
 import { envFile, loadEnv, root } from './env.mjs';
@@ -43,7 +44,9 @@ function environmentFor(name, extra = {}) {
 
 export const typescript = join(root, 'node_modules/typescript/bin/tsc');
 export const next = join(root, '../frontend/node_modules/next/dist/bin/next');
-export const webPort = () => new URL(`http://${process.env.APP_DOMAIN}`).port || '80';
+/** Puerto de la web. Un dominio propio no lleva puerto: ahí responde el servidor con HTTPS que va delante. */
+export const webPort = () =>
+  process.env.WEB_PORT || new URL(`http://${process.env.APP_DOMAIN}`).port || '3000';
 
 /** Ejecuta un programa hasta el final; falla si termina con error. */
 export function runOnce(name, args) {
@@ -75,7 +78,32 @@ export async function prepare({ ports = true, backendOnly = false } = {}) {
 
 export const migrate = () => runOnce('base', ['api/dist/database/migrate.js']);
 
-async function requireFreePorts(ports) {
+export function requireBuild() {
+  if (existsSync(join(root, '../frontend/.next/BUILD_ID'))) return;
+  console.error('Falta preparar la plataforma. Ejecuta antes: npm run build');
+  process.exit(1);
+}
+
+/** Los programas que dejó preparados `npm run build`. */
+export function compiledServices({ backendOnly = false } = {}) {
+  const env = { NODE_ENV: 'production' };
+  // Cifrar contraseñas ocupa estos hilos. Con los 4 de siempre, una clase que entra a la vez hace cola.
+  const threads = String(Math.max(4, Math.floor(availableParallelism() / 2)));
+  const services = [
+    { name: 'api', env: { ...env, UV_THREADPOOL_SIZE: threads }, args: ['api/dist/main.js'] },
+    { name: 'retos', env, args: ['challenges/dist/node.js'] },
+    {
+      name: 'web',
+      env,
+      cwd: '../frontend',
+      // Los proxys guardan sus conexiones hasta dos minutos: si Next las cerrara antes, alguna petición fallaría.
+      args: [next, 'start', '-p', webPort(), '-H', 'localhost', '--keepAliveTimeout', '125000'],
+    },
+  ];
+  return backendOnly ? services.slice(0, 2) : services;
+}
+
+export async function requireFreePorts(ports) {
   for (const port of ports) {
     const socket = connect({ port: Number(port), host: 'localhost', timeout: 1000 });
     const busy = await new Promise((resolve) => {
@@ -92,10 +120,10 @@ async function requireFreePorts(ports) {
 }
 
 /**
- * Mantiene varios programas encendidos y los apaga todos juntos.
+ * Mantiene varios programas encendidos y los apaga todos juntos: devuelve la función que los cierra.
  * Con `watch`, un programa se reinicia cuando cambian esas carpetas.
  */
-export function runServices(services, stop) {
+export function runServices(services, stop, log = console.log) {
   const running = new Map();
   let closing = false;
 
@@ -111,7 +139,7 @@ export function runServices(services, stop) {
     const label = `\x1b[${colors[name]}m${name.padEnd(6)}\x1b[0m`;
     for (const stream of [child.stdout, child.stderr])
       stream.setEncoding('utf8').on('data', (text) => {
-        for (const line of text.split(/\r?\n/)) if (line.trim()) console.log(`${label} ${line}`);
+        for (const line of text.split(/\r?\n/)) if (line.trim()) log(`${label} ${line}`);
       });
     child.on('exit', (code) => {
       if (closing || running.get(name) !== child) return;
@@ -141,6 +169,7 @@ export function runServices(services, stop) {
       });
   }
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => close(0));
+  return close;
 }
 
 /** En Windows, detener un programa deja vivos los que él abrió: hay que cerrar el grupo completo. */

@@ -20,12 +20,15 @@
     "start:backend": "npm --prefix backend start",
     "start": "node backend/scripts/start.mjs",
     "demo": "npm --prefix backend run demo",
+    "backup": "node backend/scripts/backup.mjs",
+    "restore": "node backend/scripts/restore.mjs",
     "build": "npm run build:backend && npm run build:frontend",
     "typecheck": "npm --prefix backend run build && npm --prefix frontend run typecheck",
     "lint": "node backend/node_modules/@biomejs/biome/bin/biome check .",
     "format": "node backend/node_modules/@biomejs/biome/bin/biome check --write .",
     "test": "npm --prefix backend test",
-    "test:e2e": "npm --prefix frontend run test:e2e --",
+    "test:e2e": "npm run build && node backend/scripts/e2e.mjs",
+    "test:load": "node backend/scripts/load.mjs",
     "db:generate": "npm --prefix backend run db:generate",
     "db:migrate": "npm --prefix backend run db:migrate"
   }

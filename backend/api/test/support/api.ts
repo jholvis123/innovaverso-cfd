@@ -138,7 +138,7 @@ export const newChallenge = (changes: Partial<ChallengeInput> = {}): ChallengeIn
   ...changes,
 });
 
-export async function startApi() {
+export async function startApi({ databaseUrl = inject('databaseUrl') } = {}) {
   const filesDir = mkdtempSync(join(tmpdir(), 'innovaverso-'));
   const secret = () => randomBytes(32).toString('hex');
 
@@ -162,7 +162,7 @@ export async function startApi() {
       APP_DOMAIN: 'plataforma.test',
       AUTH_SECRET: secret(),
       ANSWERS_SECRET: secret(),
-      DATABASE_URL: inject('databaseUrl'),
+      DATABASE_URL: databaseUrl,
       FILES_DIR: filesDir,
       CHALLENGES_PROTOCOL: 'http',
       CHALLENGES_DOMAIN: 'retos.test',

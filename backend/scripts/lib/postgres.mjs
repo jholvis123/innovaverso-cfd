@@ -1,11 +1,11 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import EmbeddedPostgres from 'embedded-postgres';
 import pg from 'pg';
 import { root } from './env.mjs';
 
-const dataDir = join(root, process.env.VITEST ? '.data/postgres-tests' : '.data/postgres');
+let dataDir = join(root, '.data/postgres');
 const platform = process.platform === 'win32' ? 'windows' : process.platform;
 
 async function pgCtl(...args) {
@@ -16,6 +16,20 @@ async function pgCtl(...args) {
     child.on('error', reject);
     child.on('exit', resolve);
   });
+}
+
+/**
+ * Cambia al servidor de las pruebas, que tiene su propia carpeta, puerto y clave. Así las pruebas nunca
+ * tocan la base configurada en `.env`, aunque sea un PostgreSQL externo.
+ */
+export function useTestServer() {
+  dataDir = join(root, '.data/postgres-tests');
+  const keyFile = `${dataDir}.key`;
+  mkdirSync(join(root, '.data'), { recursive: true });
+  if (!existsSync(keyFile))
+    writeFileSync(keyFile, randomBytes(32).toString('hex'), { flag: 'wx', mode: 0o600 });
+  process.env.LOCAL_POSTGRES_PASSWORD = readFileSync(keyFile, 'utf8');
+  process.env.DATABASE_OWNER_URL = 'postgres://postgres@127.0.0.1:54339/postgres';
 }
 
 const isRunning = async () => existsSync(join(dataDir, 'PG_VERSION')) && (await pgCtl('status')) === 0;
@@ -35,6 +49,8 @@ export async function startPostgres() {
   const port = Number(new URL(process.env.DATABASE_OWNER_URL).port);
   if (!existsSync(join(dataDir, 'PG_VERSION'))) {
     mkdirSync(join(root, '.data'), { recursive: true });
+    // Solo se carga aquí porque deja vigilantes que avisan al cerrar cualquier programa.
+    const { default: EmbeddedPostgres } = await import('embedded-postgres');
     await new EmbeddedPostgres({
       databaseDir: dataDir,
       user: 'postgres',
@@ -53,7 +69,7 @@ export async function startPostgres() {
     'start',
   );
   if (code !== 0)
-    throw new Error(`PostgreSQL no arrancó. Revisa .data/postgres.log y que el puerto ${port} esté libre.`);
+    throw new Error(`PostgreSQL no arrancó. Revisa ${dataDir}.log y que el puerto ${port} esté libre.`);
   return { started: true };
 }
 
@@ -89,6 +105,26 @@ export async function prepareDatabase({
   } finally {
     await client.end();
   }
+}
+
+/** Crea una base vacía con un nombre y unos usuarios que solo existen durante la prueba. */
+export async function createTemporaryDatabase() {
+  const name = `prueba_${randomBytes(4).toString('hex')}`;
+  const url = (user) => {
+    const base = new URL(process.env.DATABASE_OWNER_URL);
+    base.username = `${name}_${user}`;
+    base.password = randomBytes(16).toString('hex');
+    base.pathname = `/${name}`;
+    return base.href;
+  };
+  const [ownerUrl, appUrl] = [url('owner'), url('app')];
+  await prepareDatabase({ ownerUrl, appUrl });
+  return {
+    ownerUrl,
+    appUrl,
+    appRole: `${name}_app`,
+    drop: () => dropDatabase(name, [`${name}_owner`, `${name}_app`]),
+  };
 }
 
 export async function dropDatabase(database, roles = []) {

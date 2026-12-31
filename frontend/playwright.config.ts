@@ -1,8 +1,14 @@
 import { defineConfig } from '@playwright/test';
 
-/** Usa una instancia de pruebas ya encendida: estos flujos crean organizaciones y usuarios. */
+/**
+ * Desde la raíz, `npm run test:e2e` enciende una plataforma desechable y ejecuta estas pruebas contra ella.
+ * Sin ese guion usan la que indique `E2E_URL`: ojo, crean organizaciones y usuarios.
+ */
 export default defineConfig({
   testDir: 'e2e',
+  // Cada prueba crea su propia organización: pueden ir a la vez.
+  fullyParallel: true,
+  workers: 3,
   timeout: 90_000,
   expect: { timeout: 15_000 },
   reporter: 'list',
