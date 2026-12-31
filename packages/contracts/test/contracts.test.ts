@@ -1,0 +1,168 @@
+import { describe, expect, it } from 'vitest';
+import {
+  challengeInputSchema,
+  challengeValue,
+  eventPhase,
+  eventSettingsSchema,
+  formatNumber,
+  formatSize,
+  hasRole,
+  isStaff,
+  joinSchema,
+  normalizeCode,
+  plural,
+  slugify,
+  slugSchema,
+  usernameSchema,
+  webTemplates,
+} from '../dist/index.js';
+
+const firstError = (
+  schema: { safeParse(value: unknown): { error?: { issues: { message: string }[] } } },
+  value: unknown,
+) => schema.safeParse(value).error?.issues[0]?.message;
+
+describe('textos', () => {
+  it('convierte un nombre en una dirección', () => {
+    expect(slugify('Colegio San José')).toBe('colegio-san-jose');
+    expect(slugify('  ¡Ñandú & Cía.!  ')).toBe('nandu-cia');
+    expect(slugify('Unidad Educativa República de los Estados Unidos de América', 20)).toBe(
+      'unidad-educativa-rep',
+    );
+  });
+
+  it('compara códigos sin guiones, espacios ni mayúsculas', () => {
+    expect(normalizeCode(' ab3d-ef 5g ')).toBe('AB3DEF5G');
+  });
+
+  it('escribe números y tamaños como se leen en español', () => {
+    expect(formatNumber(12345)).toBe('12.345');
+    expect(formatNumber(-1200)).toBe('-1.200');
+    expect(plural(1, 'punto', 'puntos')).toBe('1 punto');
+    expect(plural(2500, 'punto', 'puntos')).toBe('2.500 puntos');
+    expect(formatSize(1536)).toBe('1,5 KB');
+    expect(formatSize(25_000_000)).toBe('24 MB');
+  });
+});
+
+describe('direcciones y usuarios', () => {
+  it('acepta solo lo que funciona como subdominio', () => {
+    for (const slug of ['colegio-andino', 'ue2026', 'a1b'])
+      expect(slugSchema.safeParse(slug).success, slug).toBe(true);
+    for (const slug of [
+      'ab',
+      '-colegio',
+      'colegio-',
+      'a--b',
+      'Colegio',
+      'colegio.sur',
+      'niñez',
+      'www',
+      'retos',
+    ])
+      expect(slugSchema.safeParse(slug).success, slug).toBe(false);
+  });
+
+  it('el usuario no termina en signo ni los repite', () => {
+    for (const name of ['ana', 'ana.perez', 'ana_p-2'])
+      expect(usernameSchema.safeParse(name).success, name).toBe(true);
+    for (const name of ['an', 'ana.', '.ana', 'ana..p', 'ana p', 'aña'])
+      expect(usernameSchema.safeParse(name).success, name).toBe(false);
+  });
+
+  it('guarda el correo sin espacios y en minúsculas', () => {
+    expect(joinSchema.parse({ displayName: 'Ana', email: '  Ana@Correo.BO ' }).email).toBe('ana@correo.bo');
+  });
+});
+
+describe('roles', () => {
+  it('cada rol incluye los permisos de los anteriores', () => {
+    expect(hasRole('owner', 'admin')).toBe(true);
+    expect(hasRole('author', 'admin')).toBe(false);
+    expect(hasRole(null, 'player')).toBe(false);
+    expect([isStaff('player'), isStaff('author')]).toEqual([false, true]);
+  });
+});
+
+describe('puntos', () => {
+  const rule = { scoring: 'decreasing', points: 500, minPoints: 100, decay: 20 } as const;
+
+  it('el primer acierto conserva el valor y el mínimo se alcanza en el acierto indicado', () => {
+    expect([0, 1, 2, 10, 19, 20, 500].map((solves) => challengeValue(rule, solves))).toEqual([
+      500, 500, 499, 411, 141, 100, 100,
+    ]);
+  });
+
+  it('nunca sube al haber más aciertos', () => {
+    const values = Array.from({ length: 40 }, (_, solves) => challengeValue(rule, solves));
+    expect(values).toEqual([...values].sort((a, b) => b - a));
+  });
+
+  it('un reto de puntos fijos no cambia', () => {
+    expect(challengeValue({ ...rule, scoring: 'static' }, 30)).toBe(500);
+  });
+});
+
+describe('evento', () => {
+  const event = { startsAt: '2026-03-10T14:00:00Z', endsAt: '2026-03-10T18:00:00Z', paused: false };
+  const at = (time: string) => new Date(`2026-03-10T${time}Z`);
+
+  it('sabe en qué momento está', () => {
+    expect(eventPhase(event, at('13:59:59'))).toBe('upcoming');
+    expect(eventPhase(event, at('14:00:00'))).toBe('running');
+    expect(eventPhase({ ...event, paused: true }, at('15:00:00'))).toBe('paused');
+    expect(eventPhase({ ...event, paused: true }, at('18:00:00'))).toBe('ended');
+  });
+
+  it('no deja congelar el marcador después del final', () => {
+    const settings = {
+      ...event,
+      name: 'Reto',
+      mode: 'teams',
+      registration: 'code',
+      description: '',
+      maxTeamSize: 4,
+      publicScoreboard: false,
+      answerPrefix: 'flag',
+      divisions: [],
+    };
+    expect(eventSettingsSchema.safeParse({ ...settings, freezeAt: '2026-03-10T17:30:00Z' }).success).toBe(
+      true,
+    );
+    expect(firstError(eventSettingsSchema, { ...settings, freezeAt: '2026-03-10T18:00:00Z' })).toBe(
+      'Tiene que ser antes de que termine el evento',
+    );
+  });
+});
+
+describe('retos', () => {
+  const challenge = {
+    name: 'Reto',
+    category: 'Web',
+    difficulty: 'easy',
+    description: '',
+    state: 'visible',
+    scoring: 'static',
+    points: 100,
+    minPoints: 100,
+    decay: 20,
+    maxAttempts: null,
+    connectionInfo: '',
+    template: null,
+    templateConfig: null,
+    answers: [],
+    hints: [],
+    requires: [],
+  };
+
+  it('para publicarlo hace falta una respuesta o una plantilla web', () => {
+    expect(firstError(challengeInputSchema, challenge)).toBe(
+      'Escribe la respuesta correcta para poder publicarlo',
+    );
+    expect(challengeInputSchema.safeParse({ ...challenge, state: 'draft' }).success).toBe(true);
+    const { id, config } = webTemplates[0]!;
+    expect(
+      challengeInputSchema.safeParse({ ...challenge, template: id, templateConfig: config }).success,
+    ).toBe(true);
+  });
+});
