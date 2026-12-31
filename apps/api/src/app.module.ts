@@ -1,0 +1,89 @@
+import { type DynamicModule, Global, Module } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
+import { MulterModule } from '@nestjs/platform-express';
+import { RegistrationController, SessionController } from './accounts/accounts.controller.js';
+import { AuthService } from './accounts/auth.service.js';
+import { RegistrationService } from './accounts/registration.service.js';
+import { AnnouncementsController } from './announcements/announcements.controller.js';
+import { AdminChallengesService } from './challenges/admin-challenges.service.js';
+import { AdminChallengesController, ChallengesController } from './challenges/challenges.controller.js';
+import { ChallengesService } from './challenges/challenges.service.js';
+import { AccessGuard } from './core/access.js';
+import { Config } from './core/config.js';
+import { Database } from './core/database.js';
+import { Directory } from './core/directory.js';
+import { ErrorFilter, validationPipe } from './core/errors.js';
+import { Limits } from './core/limits.js';
+import { LiveBus } from './core/live-bus.js';
+import { Maintenance } from './core/maintenance.js';
+import { AdminEventsController } from './events/events.controller.js';
+import { EventsService } from './events/events.service.js';
+import { FileStorage } from './files/file-storage.js';
+import { UploadOptions } from './files/uploads.js';
+import { HealthController } from './health.controller.js';
+import { OrganizationsController, ProfileController } from './organizations/organizations.controller.js';
+import { OrganizationsService } from './organizations/organizations.service.js';
+import { AdminPeopleController } from './people/people.controller.js';
+import { PeopleService } from './people/people.service.js';
+import { OverviewService } from './reports/overview.service.js';
+import { ReportsController } from './reports/reports.controller.js';
+import { ScoreboardController } from './scoreboard/scoreboard.controller.js';
+import { ScoreboardService } from './scoreboard/scoreboard.service.js';
+import { AdminTeamsController, TeamsController } from './teams/teams.controller.js';
+import { TeamsService } from './teams/teams.service.js';
+import { WebCopiesService } from './web-copies/web-copies.service.js';
+
+/** Lo que usan todos los servicios: configuración, base de datos, avisos en vivo y archivos. */
+@Global()
+@Module({})
+class CoreModule {}
+
+function coreModule(config: Config): DynamicModule {
+  const services = [Database, LiveBus, Limits, Directory, Maintenance, FileStorage];
+  return {
+    module: CoreModule,
+    providers: [{ provide: Config, useValue: config }, ...services],
+    exports: [Config, ...services],
+  };
+}
+
+@Module({
+  controllers: [
+    HealthController,
+    OrganizationsController,
+    ProfileController,
+    SessionController,
+    RegistrationController,
+    ChallengesController,
+    AdminChallengesController,
+    ScoreboardController,
+    TeamsController,
+    AdminTeamsController,
+    AnnouncementsController,
+    AdminEventsController,
+    AdminPeopleController,
+    ReportsController,
+  ],
+  providers: [
+    AuthService,
+    RegistrationService,
+    OrganizationsService,
+    EventsService,
+    PeopleService,
+    TeamsService,
+    ChallengesService,
+    AdminChallengesService,
+    WebCopiesService,
+    ScoreboardService,
+    OverviewService,
+    { provide: APP_GUARD, useClass: AccessGuard },
+    { provide: APP_FILTER, useClass: ErrorFilter },
+    { provide: APP_PIPE, useValue: validationPipe },
+  ],
+})
+class AppModule {}
+
+export const appModule = (config: Config): DynamicModule => ({
+  module: AppModule,
+  imports: [coreModule(config), MulterModule.registerAsync({ useClass: UploadOptions })],
+});
