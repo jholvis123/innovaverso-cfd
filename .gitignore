@@ -1,0 +1,23 @@
+node_modules/
+dist/
+.next/
+*.tsbuildinfo
+next-env.d.ts
+
+# Claves y datos de cada equipo: nunca se suben
+.env
+.env.*
+!.env.example
+.data/
+
+# Resultados de pruebas
+coverage/
+test-results/
+playwright-report/
+
+# Editor y sistema
+.claude/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

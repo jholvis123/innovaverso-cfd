@@ -1,0 +1,36 @@
+{
+  "name": "innovaverso-ctf",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Plataforma donde cada empresa, instituto, colegio o universidad crea su propia página de retos CTF",
+  "author": "Yhon Elvis",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "demo": "node scripts/demo.mjs",
+    "build": "tsc -b && npm run build -w @innovaverso/web",
+    "typecheck": "tsc -b && npm run typecheck -w @innovaverso/web",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "tsc -b && vitest run",
+    "test:e2e": "playwright test",
+    "db:generate": "npm run db:generate -w @innovaverso/api",
+    "db:migrate": "npm run db:migrate -w @innovaverso/api"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@playwright/test": "1.66.1",
+    "@types/node": "24.19.5",
+    "embedded-postgres": "18.7.0-beta.19",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  }
+}
