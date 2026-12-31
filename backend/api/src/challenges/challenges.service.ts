@@ -1,12 +1,14 @@
 import {
   type AnswerResult,
   type AnswerRule,
+  type BoardView,
   type ChallengeCard,
   type ChallengeDetail,
   type ChallengeHint,
   type ChallengeSolve,
   challengeValue,
   formatNumber,
+  type LiveMessage,
   plural,
   type WebCopy,
 } from '@innovaverso/contracts';
@@ -28,7 +30,7 @@ import {
   teams,
 } from '../database/schema.js';
 import { frozenAt, requireRunning, requireStarted } from '../events/event-view.js';
-import { ScoreboardService } from '../scoreboard/scoreboard.service.js';
+import { findTeam, ScoreboardService } from '../scoreboard/scoreboard.service.js';
 import { WebCopiesService } from '../web-copies/web-copies.service.js';
 import { matches } from './answers.js';
 import { fileView } from './file-view.js';
@@ -48,23 +50,40 @@ export class ChallengesService {
     private readonly copies: WebCopiesService,
   ) {}
 
-  async list(ctx: OrgContext): Promise<ChallengeCard[]> {
+  /**
+   * La página de retos. Es lo que más se pide: después de cada acierto, todas las personas conectadas la
+   * renuevan. Por eso sale entera del cálculo que comparten, sin ninguna consulta propia.
+   */
+  async board(ctx: OrgContext): Promise<BoardView> {
     if (!staff(ctx)) requireStarted(ctx);
-    const { challenges: values } = await this.scoreboard.score(ctx, staff(ctx));
-    return this.db.org(ctx.org.id, async (tx) => {
-      const rows = await tx
-        .select()
-        .from(challenges)
-        .where(and(eq(challenges.eventId, ctx.event.id), eq(challenges.state, 'visible')))
-        .orderBy(asc(challenges.points), asc(challenges.name));
-      const solved = await this.solvedBy(tx, ctx.participant?.team?.id);
-      const requires = await this.requirements(
-        tx,
-        rows.map((row) => row.id),
-        solved,
-      );
-      return rows.map((row) => this.card(ctx, row, values, solved, requires.get(row.id) ?? []));
-    });
+    // Con el marcador congelado, cada equipo sí ve sus propios aciertos y puntos.
+    const [ranking, live] = await Promise.all([
+      this.scoreboard.score(ctx, false),
+      this.scoreboard.score(ctx, true),
+    ]);
+    const team = ctx.participant?.team;
+    const own = findTeam(live, team?.id);
+    const solved = new Set(own?.solved);
+    const { list, challenges: values } = staff(ctx) ? live : ranking;
+    return {
+      challenges: list.map(({ id, name, category, difficulty, requires }) => ({
+        id,
+        name,
+        category,
+        difficulty,
+        points: values.get(id)!.points,
+        solveCount: values.get(id)!.solves,
+        solved: solved.has(id),
+        locked: !staff(ctx) && !solved.has(id) && requires.some((required) => !solved.has(required)),
+      })),
+      team: team
+        ? {
+            points: own?.points ?? 0,
+            position: findTeam(ranking, team.id)?.position ?? null,
+            totalTeams: ranking.teams.length,
+          }
+        : null,
+    };
   }
 
   async detail(ctx: OrgContext, id: string): Promise<ChallengeDetail> {
@@ -405,14 +424,11 @@ export class ChallengesService {
       .innerJoin(teams, eq(teams.id, solves.teamId))
       .where(and(eq(solves.challengeId, challenge.id), eq(teams.hidden, false), eq(teams.banned, false)));
     const total = count!.total;
-    await this.live.publish(tx, ctx.org.id, { type: 'scoreboard' }, team.id);
-    if (!team.hidden)
-      await this.live.publish(
-        tx,
-        ctx.org.id,
-        { type: 'solve', challenge: challenge.name, team: team.name, first: total === 1 },
-        team.id,
-      );
+    // De un equipo oculto solo se dice que algo cambió, no quién acertó.
+    const notice: LiveMessage = team.hidden
+      ? { type: 'scoreboard' }
+      : { type: 'solve', challenge: challenge.name, team: team.name, first: total === 1 };
+    await this.live.publish(tx, ctx.org.id, notice, team.id);
     const points = plural(challengeValue(challenge, total), 'punto', 'puntos');
     return {
       result: 'correct',

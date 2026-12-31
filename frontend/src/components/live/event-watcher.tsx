@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { playCue } from '@/components/effects/sound';
 import { useOrg } from '@/components/org-context';
 import { useToast } from '@/components/ui/toast';
@@ -17,10 +17,14 @@ export function EventWatcher() {
   const toast = useToast();
   const { event, viewer } = useOrg();
   const offset = useServerOffset();
+  const redraw = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useLive(
     (message) => {
-      if (message.type === 'event') router.refresh();
+      if (message.type === 'event') {
+        clearTimeout(redraw.current);
+        redraw.current = setTimeout(() => router.refresh(), Math.random() * message.within);
+      }
       if (message.type === 'announcement' && viewer?.role) {
         playCue('notice');
         toast(
@@ -37,6 +41,8 @@ export function EventWatcher() {
     },
     () => router.refresh(),
   );
+
+  useEffect(() => () => clearTimeout(redraw.current), []);
 
   useEffect(() => {
     const now = Date.now() + offset;

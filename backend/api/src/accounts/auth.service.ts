@@ -61,19 +61,20 @@ export class AuthService {
   /** Crea la cuenta dentro de la transacción de quien llama: si lo demás falla, no queda una cuenta suelta. */
   async createUser(
     tx: Tx,
-    account: { name: string; email: string; password: string },
+    account: { name: string; email: string; passwordHash: string },
     field = 'email',
   ): Promise<string> {
-    const { password } = await this.auth.$context;
-    const hash = await password.hash(account.password);
     try {
       const [user] = await tx
         .insert(users)
         .values({ name: account.name, email: account.email })
         .returning({ id: users.id });
-      await tx
-        .insert(accounts)
-        .values({ userId: user!.id, accountId: user!.id, providerId: 'credential', password: hash });
+      await tx.insert(accounts).values({
+        userId: user!.id,
+        accountId: user!.id,
+        providerId: 'credential',
+        password: account.passwordHash,
+      });
       return user!.id;
     } catch (error) {
       if (!isDuplicate(error, 'users_email_unique')) throw error;
@@ -136,6 +137,7 @@ export class AuthService {
     );
   }
 
+  /** Tarda a propósito. Hay que llamarla fuera de una transacción: dentro ocuparía una conexión con la base. */
   async hashPassword(password: string): Promise<string> {
     return (await this.auth.$context).password.hash(password);
   }

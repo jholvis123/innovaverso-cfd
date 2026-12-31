@@ -75,8 +75,10 @@ export class OrganizationsService {
     );
     const { rows } = await this.db.global.execute<{ id: string }>(sql`select uuidv7() as id`);
     const id = rows[0]!.id;
+    const passwordHash = user ? '' : await this.auth.hashPassword(account!.password);
     await this.db.org(id, async (tx) => {
-      const userId = user?.id ?? (await this.auth.createUser(tx, account!, 'account.email'));
+      const userId =
+        user?.id ?? (await this.auth.createUser(tx, { ...account!, passwordHash }, 'account.email'));
       const displayName = user?.name ?? account!.name;
       await this.insertOrganization(tx, id, input);
       const [member] = await tx

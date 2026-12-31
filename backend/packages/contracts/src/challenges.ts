@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { idSchema, lineSchema, pointsSchema, textSchema } from './common.js';
+import type { TeamStanding } from './teams.js';
 import { WEB_TEMPLATE_IDS, webTemplateConfigSchema } from './web-templates.js';
 
 export const SUGGESTED_CATEGORIES = [
@@ -134,6 +135,13 @@ export interface ChallengeCard {
   solved: boolean;
   /** Falta resolver otro reto antes. */
   locked: boolean;
+}
+
+/** Todo lo que muestra la página de retos. */
+export interface BoardView {
+  challenges: ChallengeCard[];
+  /** Cómo va el equipo de quien pregunta; `null` si no tiene. */
+  team: TeamStanding | null;
 }
 
 export interface ChallengeFile {

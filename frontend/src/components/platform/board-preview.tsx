@@ -1,6 +1,6 @@
 'use client';
 
-import type { Accent, ChallengeCard, MyTeam, OrgProfile, PackItem, Theme } from '@innovaverso/contracts';
+import type { Accent, BoardView, OrgProfile, PackItem, Theme } from '@innovaverso/contracts';
 import { useMemo } from 'react';
 import { BrandProvider } from '@/components/brand/theme';
 import { ChallengeBoard } from '@/components/challenges/challenge-board';
@@ -34,7 +34,7 @@ export function BoardPreview(props: {
     () => previewOrg({ name, accent, theme, logoUrl, eventName }, now),
     [name, accent, theme, logoUrl, eventName, now],
   );
-  const cards = useMemo(() => previewCards(challenges), [challenges]);
+  const board = useMemo(() => previewBoard(challenges), [challenges]);
   return (
     <figure className={cn('min-w-0 overflow-hidden rounded-[18px] border border-line bg-panel', className)}>
       <figcaption className="flex flex-wrap items-center justify-between gap-x-4 border-line border-b px-4.5 py-3">
@@ -68,7 +68,7 @@ export function BoardPreview(props: {
                   </span>
                 </div>
               </div>
-              <ChallengeBoard challenges={cards} team={cards.length > 0 ? team(cards) : null} />
+              <ChallengeBoard initial={board} />
             </div>
           </OrgProvider>
         </BrandProvider>
@@ -119,8 +119,8 @@ function previewOrg(brand: PreviewBrand, now: string): OrgProfile {
   };
 }
 
-const previewCards = (challenges: PackItem[]): ChallengeCard[] =>
-  challenges.map((challenge, index) => ({
+function previewBoard(items: PackItem[]): BoardView {
+  const challenges = items.map((challenge, index) => ({
     ...challenge,
     id: challenge.name,
     // Uno de cada dos o tres: así todas las constelaciones tienen estrellas encendidas y apagadas.
@@ -128,19 +128,6 @@ const previewCards = (challenges: PackItem[]): ChallengeCard[] =>
     solveCount: Math.max(1, 14 - index),
     locked: false,
   }));
-
-const team = (cards: ChallengeCard[]): MyTeam => ({
-  id: '',
-  name: teamName,
-  division: null,
-  members: 3,
-  points: cards.reduce((sum, card) => sum + (card.solved ? card.points : 0), 0),
-  position: 3,
-  people: [],
-  solves: [],
-  awards: [],
-  joinCode: '',
-  isCaptain: true,
-  hintsCost: 0,
-  totalTeams: 24,
-});
+  const points = challenges.reduce((sum, card) => sum + (card.solved ? card.points : 0), 0);
+  return { challenges, team: items.length > 0 ? { points, position: 3, totalTeams: 24 } : null };
+}

@@ -29,7 +29,7 @@ import {
 } from '../database/schema.js';
 import { frozenAt, requireNotEnded } from '../events/event-view.js';
 import type { Score } from '../scoreboard/score.js';
-import { ScoreboardService } from '../scoreboard/scoreboard.service.js';
+import { findTeam, ScoreboardService } from '../scoreboard/scoreboard.service.js';
 import { createTeam } from './create-team.js';
 
 @Injectable()
@@ -359,14 +359,13 @@ export class TeamsService {
       .where(eq(awards.teamId, team.id))
       .orderBy(desc(awards.createdAt));
     const inTime = (row: { at: Date }) => !until || row.at <= until;
-    const own = [...values.teams, ...values.unranked].find((row) => row.id === team.id);
     return {
       id: team.id,
       name: team.name,
       division: ctx.divisions.find((division) => division.id === team.divisionId) ?? null,
       members: people.length,
-      points: own?.points ?? 0,
-      position: ranking.teams.find((row) => row.id === team.id)?.position ?? null,
+      points: findTeam(values, team.id)?.points ?? 0,
+      position: findTeam(ranking, team.id)?.position ?? null,
       people,
       solves: solved.filter(inTime).map((row) => ({
         ...row,

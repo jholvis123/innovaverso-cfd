@@ -4,7 +4,7 @@ import {
   type AnswerResult,
   type AnswerTest,
   answerRuleSchema,
-  type ChallengeCard,
+  type BoardView,
   type ChallengeData,
   type ChallengeDetail,
   type ChallengeFile,
@@ -54,8 +54,8 @@ export class ChallengesController {
   ) {}
 
   @Get('challenges')
-  list(@Org() ctx: OrgContext): Promise<ChallengeCard[]> {
-    return this.challenges.list(ctx);
+  board(@Org() ctx: OrgContext): Promise<BoardView> {
+    return this.challenges.board(ctx);
   }
 
   @Get('challenges/:id')

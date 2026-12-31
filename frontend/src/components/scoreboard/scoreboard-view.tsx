@@ -20,7 +20,7 @@ const [firstRows, moreRows] = [10, 50];
 
 export function ScoreboardView({ initial, live }: { initial: Scoreboard; live: boolean }) {
   const { event, viewer, timeZone } = useOrg();
-  const board = useScoreboard(initial, live);
+  const board = useScoreboard(initial, { live });
   const now = useNow(initial.now, 30_000);
   const [search, setSearch] = useState('');
   const [divisionId, setDivisionId] = useState('');

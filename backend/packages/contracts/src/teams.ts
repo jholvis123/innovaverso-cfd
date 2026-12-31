@@ -43,13 +43,18 @@ export interface TeamDetail extends TeamCard {
   awards: TeamAward[];
 }
 
-export interface MyTeam extends TeamDetail {
+export interface TeamStanding {
+  points: number;
+  position: number | null;
+  /** Equipos que hay en el marcador. */
+  totalTeams: number;
+}
+
+export interface MyTeam extends TeamDetail, TeamStanding {
   joinCode: string;
   isCaptain: boolean;
   /** Puntos gastados en pistas. */
   hintsCost: number;
-  /** Equipos que hay en el marcador. */
-  totalTeams: number;
 }
 
 export interface PersonCard {

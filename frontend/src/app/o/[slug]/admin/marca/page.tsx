@@ -1,4 +1,4 @@
-import type { ChallengeCard, PackItem } from '@innovaverso/contracts';
+import type { BoardView, PackItem } from '@innovaverso/contracts';
 import type { Metadata } from 'next';
 import { AdminHeading } from '@/components/admin/admin-heading';
 import { BrandForm } from '@/components/admin/brand-form';
@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: 'Marca' };
 
 export default async function BrandPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await requireMember((await params).slug, 'admin');
-  const challenges = await fetchApi<ChallengeCard[]>(`/o/${slug}/challenges`);
+  const { challenges } = await fetchApi<BoardView>(`/o/${slug}/challenges`);
   return (
     <>
       <AdminHeading title="Marca" intro="Así se ve tu página para todas las personas que entran." />

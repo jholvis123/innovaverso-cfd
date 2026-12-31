@@ -33,7 +33,14 @@ export interface Scoreboard {
 /** Avisos que llegan en vivo al navegador. */
 export type LiveMessage =
   | { type: 'scoreboard' }
+  /** Un acierto: también cambia el marcador, sin necesidad de otro aviso. */
+  | { type: 'solve'; challenge: string; team: string; first: boolean }
   | { type: 'challenges' }
   | { type: 'event' }
-  | { type: 'solve'; challenge: string; team: string; first: boolean }
   | { type: 'announcement'; id: string; title: string };
+
+/**
+ * Un aviso como llega a cada navegador. `within` es el plazo, en milisegundos, para volver a pedir los
+ * datos: crece con la gente conectada, así un acierto no provoca cientos de consultas a la vez.
+ */
+export type LiveNotice = LiveMessage & { within: number };

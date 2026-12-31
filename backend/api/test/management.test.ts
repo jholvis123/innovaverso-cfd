@@ -1,4 +1,4 @@
-import type { LiveMessage, Overview } from '@innovaverso/contracts';
+import type { LiveNotice, Overview } from '@innovaverso/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   type Api,
@@ -26,7 +26,7 @@ async function listen(org: TestOrganization, who: Browser) {
   const response = await who.fetch('GET', org.path('/live'));
   expect(response.status).toBe(200);
   expect(response.headers.get('content-type')).toContain('text/event-stream');
-  const messages: LiveMessage[] = [];
+  const messages: LiveNotice[] = [];
   const reader = response.body!.getReader();
   const reading = (async () => {
     const decoder = new TextDecoder();
@@ -63,9 +63,8 @@ describe('avisos en vivo', () => {
     ok(await org.owner.post(org.path('/admin/announcements'), { title: 'Pausa de 10 minutos', body: '' }));
     await settle();
     expect(mine.messages).toEqual([
-      { type: 'scoreboard' },
-      { type: 'solve', challenge: 'Faro', team: 'Ana', first: true },
-      { type: 'announcement', id: expect.any(String), title: 'Pausa de 10 minutos' },
+      { type: 'solve', challenge: 'Faro', team: 'Ana', first: true, within: 1000 },
+      { type: 'announcement', id: expect.any(String), title: 'Pausa de 10 minutos', within: 1000 },
     ]);
     expect(theirs.messages).toEqual([]);
     await Promise.all([mine.close(), theirs.close()]);
@@ -79,12 +78,31 @@ describe('avisos en vivo', () => {
     const streams = [await listen(org, ana), await listen(org, beto), await listen(org, org.owner)];
     ok(await answer(org, ana, challenge));
     await settle();
-    expect(streams.map((stream) => stream.types())).toEqual([
-      ['scoreboard', 'solve'],
-      [],
-      ['scoreboard', 'solve'],
-    ]);
+    expect(streams.map((stream) => stream.types())).toEqual([['solve'], [], ['solve']]);
     await Promise.all(streams.map((stream) => stream.close()));
+  });
+
+  it('con mucha gente conectada, el plazo para volver a preguntar crece; para el propio equipo no', async () => {
+    const org = await api.createOrganization();
+    const challenge = await org.addChallenge();
+    const [ana, beto] = [await org.join('Ana'), await org.join('Beto')];
+    const [own, other, staff] = [
+      await listen(org, ana),
+      await listen(org, beto),
+      await listen(org, org.owner),
+    ];
+    const crowd = await Promise.all(Array.from({ length: 97 }, () => listen(org, beto)));
+    ok(await answer(org, ana, challenge));
+    await settle();
+    const waits = () => [own, other, staff].map(({ messages }) => messages.at(-1)!.within);
+    expect(waits()).toEqual([1000, 2000, 1000]);
+    // Quien se va deja de contar.
+    await Promise.all(crowd.map((stream) => stream.close()));
+    await settle();
+    ok(await org.owner.post(org.path('/admin/announcements'), { title: 'Queda poco', body: '' }));
+    await settle();
+    expect(waits()).toEqual([1000, 1000, 1000]);
+    await Promise.all([own, other, staff].map((stream) => stream.close()));
   });
 });
 

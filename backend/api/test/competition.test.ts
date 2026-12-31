@@ -1,4 +1,4 @@
-import type { ChallengeCard, ChallengeDetail, Scoreboard } from '@innovaverso/contracts';
+import type { BoardView, ChallengeDetail, Scoreboard } from '@innovaverso/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   type Api,
@@ -18,6 +18,8 @@ afterAll(() => api.close());
 
 const answer = (org: TestOrganization, person: Browser, challenge: string, text = 'flag{ok}') =>
   person.post(org.path(`/challenges/${challenge}/answer`), { answer: text });
+const cardsFor = async (org: TestOrganization, who: Browser) =>
+  ok<BoardView>(await who.get(org.path('/challenges'))).challenges;
 const scoreboard = async (org: TestOrganization, who: Browser = org.owner, live = false) =>
   ok<Scoreboard>(await who.get(org.path(`/scoreboard${live ? '?live=1' : ''}`)));
 const table = async (org: TestOrganization, who?: Browser, live?: boolean) =>
@@ -107,7 +109,7 @@ describe('qué se ve y cuándo', () => {
       await answer(org, ana, challenge),
     ])
       expect(errorOf(reply)).toMatchObject({ status: 403, code: 'event_not_started' });
-    expect(ok(await org.owner.get(org.path('/challenges')))).toHaveLength(1);
+    expect(await cardsFor(org, org.owner)).toHaveLength(1);
   });
 
   it('en pausa y al terminar se ven los retos, pero no se responde', async () => {
@@ -119,7 +121,7 @@ describe('qué se ve y cuándo', () => {
     ok(await org.owner.post(org.path('/admin/event/pause'), { paused: false }));
     expect(ok(await answer(org, ana, challenge)).result).toBe('correct');
     await org.changeEvent({ endsAt: inMinutes(-1) });
-    expect(ok<ChallengeCard[]>(await ana.get(org.path('/challenges')))[0]).toMatchObject({ solved: true });
+    expect((await cardsFor(org, ana))[0]).toMatchObject({ solved: true });
     expect(errorOf(await answer(org, ana, challenge)).code).toBe('event_ended');
   });
 
@@ -136,7 +138,7 @@ describe('qué se ve y cuándo', () => {
     const hidden = await org.addChallenge({ state: 'hidden' });
     const ana = await org.join();
 
-    const cards = ok<ChallengeCard[]>(await ana.get(org.path('/challenges')));
+    const cards = await cardsFor(org, ana);
     expect(cards.map((card) => [card.name, card.locked])).toEqual([
       ['Primero', false],
       ['Segundo', true],
@@ -313,10 +315,23 @@ describe('puntos y marcador', () => {
     expect(ok(await beto.get(org.path('/team')))).toMatchObject({ points: 200, position: null });
     expect(ok(await ana.get(org.path(`/teams/${betoTeam}`)))).toMatchObject({ points: 0, solves: [] });
     expect(ok(await ana.get(org.path(`/challenges/${second}/solves`)))).toEqual([]);
-    const card = ok<ChallengeCard[]>(await ana.get(org.path('/challenges'))).find(
-      (item) => item.id === second,
-    );
-    expect(card).toMatchObject({ solveCount: 0 });
+    // En la página de retos, cada equipo ve lo suyo al día y lo ajeno como quedó al congelarse.
+    const board = async (who: Browser) => {
+      const view = ok<BoardView>(await who.get(org.path('/challenges')));
+      const card = view.challenges.find((item) => item.id === second)!;
+      return { solved: card.solved, solveCount: card.solveCount, team: view.team };
+    };
+    expect(await board(ana)).toEqual({
+      solved: false,
+      solveCount: 0,
+      team: { points: 100, position: 1, totalTeams: 2 },
+    });
+    expect(await board(beto)).toEqual({
+      solved: true,
+      solveCount: 0,
+      team: { points: 200, position: null, totalTeams: 2 },
+    });
+    expect(await board(org.owner)).toEqual({ solved: false, solveCount: 1, team: null });
 
     ok(await org.owner.post(org.path('/admin/event/unfreeze')));
     expect(await table(org, ana)).toEqual([

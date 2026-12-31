@@ -6,13 +6,17 @@ import { useLiveData } from '@/components/live/live-provider';
 import { useOrg } from '@/components/org-context';
 import type { RankedTeam } from './ranking-table';
 
-export function useScoreboard(initial: Scoreboard, live = false) {
+export function useScoreboard(
+  initial: Scoreboard,
+  { live = false, longest = Number.POSITIVE_INFINITY } = {},
+) {
   const { slug } = useOrg();
-  const [board] = useLiveData(`/o/${slug}/scoreboard${live ? '?live=1' : ''}`, initial, [
-    'scoreboard',
-    'challenges',
-    'event',
-  ]);
+  const [board] = useLiveData(
+    `/o/${slug}/scoreboard${live ? '?live=1' : ''}`,
+    initial,
+    ['scoreboard', 'challenges', 'event'],
+    longest,
+  );
   return board;
 }
 

@@ -63,13 +63,19 @@ export class RegistrationService {
     await this.limits.hit(`inscribir:${request.ip}`, 300, quarterHour, 'Demasiadas inscripciones seguidas.');
     if (!input.invitation) await this.checkRegistration(request, ctx, input);
 
-    const account = await this.db.org(ctx.org.id, async (tx) => {
-      const role = input.invitation ? await this.useInvitation(tx, input.invitation) : 'player';
-      const account = ctx.user ? null : this.newAccount(ctx, input, role);
+    const role = input.invitation ? (await this.invitation(ctx, input.invitation)).role : 'player';
+    const account = ctx.user ? null : this.newAccount(ctx, input, role);
+    const passwordHash = account && (await this.auth.hashPassword(account.password));
+    await this.db.org(ctx.org.id, async (tx) => {
+      if (input.invitation) await this.useInvitation(tx, input.invitation);
       const userId =
-        ctx.user?.id ?? (await this.auth.createUser(tx, account!, account!.username ? 'username' : 'email'));
+        ctx.user?.id ??
+        (await this.auth.createUser(
+          tx,
+          { ...account!, passwordHash: passwordHash! },
+          account!.username ? 'username' : 'email',
+        ));
       await this.enroll(tx, ctx, input, { userId, role, username: account?.username ?? null });
-      return account;
     });
     if (account) await this.auth.signIn(request, response, account.email, account.password);
   }
@@ -136,7 +142,7 @@ export class RegistrationService {
     }
   }
 
-  private async useInvitation(tx: Tx, token: string): Promise<Role> {
+  private async useInvitation(tx: Tx, token: string): Promise<void> {
     const invitation = await this.findInvitation(tx, token);
     const [used] = await tx
       .update(invitations)
@@ -144,7 +150,6 @@ export class RegistrationService {
       .where(and(eq(invitations.id, invitation.id), lt(invitations.uses, invitations.maxUses)))
       .returning({ id: invitations.id });
     if (!used) throw notFound('Esa invitación ya se usó.');
-    return invitation.role;
   }
 
   private newAccount(ctx: OrgContext, input: Join, role: Role) {

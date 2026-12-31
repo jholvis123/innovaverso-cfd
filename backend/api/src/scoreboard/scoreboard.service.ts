@@ -1,14 +1,21 @@
-import { eventPhase, type Scoreboard } from '@innovaverso/contracts';
+import { type Difficulty, eventPhase, type Scoreboard, type ScoreboardTeam } from '@innovaverso/contracts';
 import { Injectable } from '@nestjs/common';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import type { OrgContext } from '../core/context.js';
 import { Database, type Tx } from '../core/database.js';
 import { LiveBus } from '../core/live-bus.js';
-import { awards, challenges, hintUnlocks, solves, teams } from '../database/schema.js';
+import { awards, challengeRequirements, challenges, hintUnlocks, solves, teams } from '../database/schema.js';
 import { frozenAt } from '../events/event-view.js';
 import { computeScore, type Score } from './score.js';
 
-type ChallengeInfo = { id: string; name: string; category: string };
+type ChallengeInfo = {
+  id: string;
+  name: string;
+  category: string;
+  difficulty: Difficulty;
+  /** Retos que hay que resolver antes. Uno oculto no cuenta: nadie podría cumplirlo. */
+  requires: string[];
+};
 type Snapshot = Score & { list: ChallengeInfo[] };
 type Entries = Map<string, { expires: number; snapshot: Promise<Snapshot> }>;
 
@@ -25,7 +32,7 @@ export class ScoreboardService {
     live: LiveBus,
   ) {
     live.messages.subscribe(({ orgId, message }) => {
-      if (message.type !== 'announcement' && message.type !== 'solve') this.cache.delete(orgId);
+      if (message.type !== 'announcement') this.cache.delete(orgId);
     });
   }
 
@@ -87,10 +94,24 @@ export class ScoreboardService {
     const eventId = ctx.event.id;
     return this.db.org(ctx.org.id, async (tx) => {
       const list = await tx
-        .select()
+        .select({
+          id: challenges.id,
+          name: challenges.name,
+          category: challenges.category,
+          difficulty: challenges.difficulty,
+          scoring: challenges.scoring,
+          points: challenges.points,
+          minPoints: challenges.minPoints,
+          decay: challenges.decay,
+        })
         .from(challenges)
         .where(and(eq(challenges.eventId, eventId), eq(challenges.state, 'visible')))
         .orderBy(asc(challenges.points), asc(challenges.name));
+      const requirements = await tx
+        .select({ id: challengeRequirements.challengeId, requiredId: challengeRequirements.requiredId })
+        .from(challengeRequirements)
+        .innerJoin(challenges, eq(challenges.id, challengeRequirements.requiredId))
+        .where(and(eq(challenges.eventId, eventId), eq(challenges.state, 'visible')));
       const score = computeScore({
         until,
         challenges: list,
@@ -116,7 +137,20 @@ export class ScoreboardService {
           .from(hintUnlocks)
           .where(eq(hintUnlocks.eventId, eventId)),
       });
-      return { ...score, list: list.map(({ id, name, category }) => ({ id, name, category })) };
+      return {
+        ...score,
+        list: list.map(({ id, name, category, difficulty }) => ({
+          id,
+          name,
+          category,
+          difficulty,
+          requires: requirements.filter((row) => row.id === id).map((row) => row.requiredId),
+        })),
+      };
     });
   }
 }
+
+/** Un equipo del marcador, aunque esté oculto o sancionado. */
+export const findTeam = (score: Score, id: string | undefined): ScoreboardTeam | undefined =>
+  score.teams.find((team) => team.id === id) ?? score.unranked.find((team) => team.id === id);

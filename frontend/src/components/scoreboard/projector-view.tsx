@@ -29,7 +29,8 @@ function ProjectorClock() {
 /** Marcador para un proyector: letra grande, sin menús y con el último acierto a la vista. */
 export function ProjectorView({ initial }: { initial: Scoreboard }) {
   const { event, timeZone } = useOrg();
-  const board = useScoreboard(initial);
+  // Es la pantalla que mira toda la sala y suele haber una: no espera como los demás.
+  const board = useScoreboard(initial, { longest: 1000 });
   const { found } = useRanking(board, '', '');
   const now = useNow(initial.now, 30_000);
   const [last, setLast] = useState<Extract<LiveMessage, { type: 'solve' }>>();

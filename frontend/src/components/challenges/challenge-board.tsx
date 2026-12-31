@@ -1,13 +1,13 @@
 'use client';
 
 import {
+  type BoardView,
   type ChallengeCard,
   DIFFICULTIES,
   type Difficulty,
   difficultyLabels,
   formatNumber,
   isStaff,
-  type MyTeam,
   normalizeText,
   plural,
 } from '@innovaverso/contracts';
@@ -40,13 +40,10 @@ const ChallengeDialog = dynamic(() => import('./challenge-dialog').then((module)
 
 const all = '';
 
-export function ChallengeBoard(props: { challenges: ChallengeCard[]; team: MyTeam | null }) {
+export function ChallengeBoard({ initial }: { initial: BoardView }) {
   const { slug, event, viewer } = useOrg();
-  const [challenges, reloadChallenges] = useLiveData(`/o/${slug}/challenges`, props.challenges, [
+  const [{ challenges, team }, reload] = useLiveData(`/o/${slug}/challenges`, initial, [
     'challenges',
-    'scoreboard',
-  ]);
-  const [team, reloadTeam] = useLiveData<MyTeam | null>(viewer?.team ? `/o/${slug}/team` : null, props.team, [
     'scoreboard',
   ]);
   const [category, setCategory] = useState(all);
@@ -242,8 +239,7 @@ export function ChallengeBoard(props: { challenges: ChallengeCard[]; team: MyTea
           onGo={dialog.replace}
           onSolved={(id) => {
             setFreshId(id);
-            reloadChallenges();
-            reloadTeam();
+            reload();
           }}
         />
       )}
@@ -321,7 +317,7 @@ function CategoryCard(props: {
   );
 }
 
-function Progress({ team, challenges }: { team: MyTeam | null; challenges: ChallengeCard[] }) {
+function Progress({ team, challenges }: BoardView) {
   const countdown = useCountdown();
   const total = challenges.reduce((sum, challenge) => sum + challenge.points, 0);
   return (
