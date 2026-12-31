@@ -1,5 +1,7 @@
-// Crea una página con datos inventados para conocer la plataforma: http://ejemplo.localhost:3000
-// Se puede repetir: borra la página de ejemplo anterior y la vuelve a crear con el evento en marcha.
+// Crea dos páginas con datos inventados para conocer la plataforma:
+//   http://ejemplo.localhost:3000  un colegio con su evento en marcha
+//   http://empresa.localhost:3000  una empresa que acaba de crear la suya
+// Se puede repetir: borra las anteriores, las vuelve a crear y conserva las contraseñas.
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -8,8 +10,10 @@ import { filesDir, root } from './lib/env.mjs';
 import { migrate, prepare, runOnce, typescript } from './lib/services.mjs';
 
 const slug = 'ejemplo';
+const customerSlug = 'empresa';
 const recordFile = join(root, '.data/ejemplo.json');
-const [minute, hour] = [60_000, 3_600_000];
+const record = existsSync(recordFile) ? JSON.parse(readFileSync(recordFile, 'utf8')) : {};
+const [minute, hour, day] = [60_000, 3_600_000, 86_400_000];
 const startedAt = Date.now() - 2.5 * hour;
 
 const teamNames = [
@@ -74,50 +78,70 @@ const app = await createApp(new Config(process.env, root), { logger: ['error'] }
 try {
   const previous = await removePrevious();
   await app.listen(0, '127.0.0.1');
-  const accounts = await createPage();
+  await createPage();
   await fillEvent();
-  writeFileSync(recordFile, `${JSON.stringify(accounts, null, 2)}\n`, { mode: 0o600 });
-  // Si la plataforma está encendida, este aviso hace que olvide la página anterior sin esperar.
-  if (previous)
+  await createCustomer();
+  // Si la plataforma está encendida, este aviso hace que olvide las páginas anteriores sin esperar.
+  for (const orgId of previous)
     await database.query("select pg_notify('live', $1)", [
-      JSON.stringify({ orgId: previous, message: { type: 'event' } }),
+      JSON.stringify({ orgId, message: { type: 'event' } }),
     ]);
-  const address = `${process.env.APP_PROTOCOL}://${slug}.${process.env.APP_DOMAIN}`;
-  console.log(`\nPágina de ejemplo lista: ${address}\n`);
+  const page = (name) => `${process.env.APP_PROTOCOL}://${name}.${process.env.APP_DOMAIN}`;
+  console.log('\nPáginas de ejemplo listas. Entra con estas cuentas:\n');
   console.table({
-    'Quien organiza': accounts.organizer,
-    'Quien participa': accounts.player,
+    'Administra un evento en marcha': { página: page(slug), ...record.organizer },
+    'Participa en ese evento': { página: page(slug), ...record.player },
+    'Acaba de crear su página': { página: page(customerSlug), ...record.customer },
   });
-  console.log('Las dos cuentas quedan guardadas en .data/ejemplo.json, que no se sube al repositorio.');
+  console.log('Quedan guardadas en .data/ejemplo.json, que no se sube al repositorio.');
 } finally {
   await app.close();
   await database.end();
   await stop();
 }
 
-/** Solo borra la página que creó este mismo programa. Devuelve su identificador, si la había. */
+/** Solo borra las páginas que creó este mismo programa. Devuelve los identificadores de las que había. */
 async function removePrevious() {
-  const { rows } = await database.query('select id from organizations where slug = $1', [slug]);
-  if (rows.length === 0) return null;
-  const known = existsSync(recordFile) && JSON.parse(readFileSync(recordFile, 'utf8')).organizationId;
-  if (known !== rows[0].id)
-    throw new Error(`Ya hay una organización real en la dirección «${slug}». No se cambió nada.`);
-  const people = await database.query('select user_id from memberships where org_id = $1', [known]);
-  await database.query('delete from organizations where id = $1', [known]);
+  const known = { [slug]: record.organizationId, [customerSlug]: record.customerId };
+  const { rows } = await database.query('select id, slug from organizations where slug = any($1)', [
+    Object.keys(known),
+  ]);
+  const real = rows.find((row) => row.id !== known[row.slug]);
+  if (real)
+    throw new Error(`Ya hay una organización real en la dirección «${real.slug}». No se cambió nada.`);
+  const ids = rows.map((row) => row.id);
+  const people = await database.query('select user_id from memberships where org_id = any($1)', [ids]);
+  await database.query('delete from organizations where id = any($1)', [ids]);
   // Quien se inscribe sin correo lleva uno interno, con el identificador de su organización.
   await database.query(
-    `delete from users where id = any($1) and (email like '%@ejemplo.invalid' or email like $2)
+    `delete from users where id = any($1) and (email like '%@ejemplo.invalid' or email like any($2))
      and not exists (select 1 from memberships where user_id = users.id)`,
-    [people.rows.map((row) => row.user_id), `%@${known}.users.invalid`],
+    [people.rows.map((row) => row.user_id), ids.map((id) => `%@${id}.users.invalid`)],
   );
-  rmSync(join(filesDir(), known), { recursive: true, force: true });
-  return known;
+  for (const id of ids) rmSync(join(filesDir(), id), { recursive: true, force: true });
+  return ids;
 }
 
-/** Una persona que usa la página de ejemplo desde su navegador. */
-function browser() {
+/** Conserva la contraseña de la vez anterior: quien la apuntó sigue entrando con ella. */
+function account(role, entra) {
+  return { entra, clave: record[role]?.clave ?? randomBytes(9).toString('base64url') };
+}
+
+/** Se guarda en cuanto existe cada página: si después se interrumpe, la próxima vez se puede repetir. */
+function remember(values) {
+  Object.assign(record, values);
+  writeFileSync(recordFile, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
+}
+
+async function idOf(name) {
+  const { rows } = await database.query('select id from organizations where slug = $1', [name]);
+  return rows[0].id;
+}
+
+/** Una persona que usa una de las páginas desde su navegador. */
+function browser(name) {
   const api = `http://127.0.0.1:${app.getHttpServer().address().port}/api/v1`;
-  const host = `${slug}.${process.env.APP_DOMAIN}`;
+  const host = `${name}.${process.env.APP_DOMAIN}`;
   let cookie = '';
   return async (method, path, body) => {
     const response = await fetch(api + path, {
@@ -139,10 +163,9 @@ function browser() {
 }
 
 async function createPage() {
-  const owner = browser();
-  const password = () => randomBytes(9).toString('base64url');
-  const organizer = { entra: 'organiza@ejemplo.invalid', clave: password() };
-  const player = { entra: 'participa', clave: password() };
+  const owner = browser(slug);
+  const organizer = account('organizer', 'organiza@ejemplo.invalid');
+  const player = account('player', 'participa');
   await owner('POST', '/organizations', {
     kind: 'school',
     name: 'Colegio de ejemplo',
@@ -161,6 +184,7 @@ async function createPage() {
       divisions: ['Principiantes', 'Avanzados'],
     },
   });
+  remember({ organizationId: await idOf(slug), organizer, player });
   await owner('PUT', `/o/${slug}/admin/brand`, {
     name: 'Colegio de ejemplo',
     accent: 'violet',
@@ -170,7 +194,7 @@ async function createPage() {
       'Esta página es una **demostración**: el colegio, los equipos y los resultados son inventados.\n\nLos retos sí funcionan. Entra y resuélvelos.',
   });
   const event = await owner('GET', `/o/${slug}/admin/event`);
-  const participant = browser();
+  const participant = browser(slug);
   await participant('POST', `/o/${slug}/join`, {
     displayName: 'Persona de ejemplo',
     username: player.entra,
@@ -185,8 +209,31 @@ async function createPage() {
     title: 'Todo lo que ves aquí es un ejemplo',
     body: 'Los nombres y los resultados son inventados. Sirven para conocer la plataforma antes de crear tu página.',
   });
-  const { rows } = await database.query('select id from organizations where slug = $1', [slug]);
-  return { organizationId: rows[0].id, organizer, player };
+}
+
+/** Una empresa que acaba de crear su página: todavía no cambia nada ni invita a nadie. */
+async function createCustomer() {
+  const customer = account('customer', 'empresa@ejemplo.invalid');
+  // Su evento empieza dentro de una semana, a las 9:00 de Bolivia.
+  const opening = Math.floor(Date.now() / day) * day + 7 * day + 13 * hour;
+  await browser(customerSlug)('POST', '/organizations', {
+    kind: 'company',
+    name: 'Empresa de ejemplo',
+    slug: customerSlug,
+    accent: 'cobalt',
+    theme: 'light',
+    timeZone: 'America/La_Paz',
+    pack: 'starter',
+    account: { name: 'Cliente de ejemplo', email: customer.entra, password: customer.clave },
+    event: {
+      name: 'Semana de la seguridad',
+      startsAt: new Date(opening).toISOString(),
+      endsAt: new Date(opening + 8 * hour).toISOString(),
+      mode: 'teams',
+      registration: 'code',
+    },
+  });
+  remember({ customerId: await idOf(customerSlug), customer });
 }
 
 /** Equipos con aciertos repartidos a lo largo del evento, para que el marcador tenga una historia. */

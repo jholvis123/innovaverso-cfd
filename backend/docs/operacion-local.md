@@ -19,7 +19,7 @@ El control del altavoz guarda la preferencia en el navegador por dominio. Para e
 ## Otros comandos
 
 - `npm run dev` inicia la web, la API, los retos y el compilador. Usa `Ctrl+C` para detenerlos.
-- `npm run demo` reemplaza la organización de ejemplo creada por el script, reinicia el evento y genera nuevas credenciales en `backend/.data/ejemplo.json`. Evita ejecutarlo si quieres conservar sus cambios.
+- `npm run demo` reemplaza las dos organizaciones de ejemplo creadas por el script, `ejemplo` y `empresa`, y reinicia el evento. Las cuentas quedan en `backend/.data/ejemplo.json` y conservan su contraseña. Evita ejecutarlo si quieres conservar los cambios que hiciste en esas páginas.
 - `npm run lint`, `npm run typecheck`, `npm test` y `npm run build` comprueban formato, tipos, comportamiento y compilación.
 - `npm test` usa PostgreSQL integrado en `127.0.0.1:54339`, con una base efímera por ejecución. La instancia de pruebas conserva su configuración en `backend/.data/postgres-tests` y la clave en `backend/.data/postgres-tests.key`.
 - `npm run test:e2e` compila la plataforma, la enciende con una base, unos archivos y unas claves que se borran al terminar, y la recorre con un navegador. Usa los puertos de siempre, así que antes hay que detener `npm run dev`. Para ejecutar solo una parte, con la plataforma ya compilada: `node backend/scripts/e2e.mjs teams`.

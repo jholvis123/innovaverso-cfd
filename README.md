@@ -14,7 +14,7 @@ npm run start
 
 Abre <http://localhost:3000> y crea tu página. La primera vez se genera `backend/.env`, con claves nuevas para ese equipo.
 
-Para verla con datos, `npm run demo` crea <http://ejemplo.localhost:3000>: un evento inventado con 25 equipos y 15 retos que sí funcionan. Las cuentas para entrar aparecen en la terminal.
+Para verla con datos, `npm run demo` crea dos páginas inventadas: <http://ejemplo.localhost:3000>, un colegio con un evento en marcha, 25 equipos y 15 retos que sí funcionan, y <http://empresa.localhost:3000>, una empresa que acaba de crear la suya. En la terminal aparecen tres cuentas: quien administra, quien juega y el cliente nuevo. Al repetirlo, las contraseñas no cambian.
 
 ## Qué hace
 
@@ -34,7 +34,7 @@ Todas se ejecutan en la raíz del proyecto.
 | ----------------------------------- | -------------------------------------------------------------------- |
 | `npm run start`                     | Enciende la plataforma ya compilada. Se detiene con `Ctrl + C`       |
 | `npm run dev`                       | La enciende para programar: los cambios se ven al guardar            |
-| `npm run demo`                      | Crea o reinicia la página de ejemplo                                 |
+| `npm run demo`                      | Crea o reinicia las páginas de ejemplo                               |
 | `npm run backup`                    | Guarda una copia de seguridad, también con la plataforma encendida   |
 | `npm run restore -- <copia>`        | Restaura una copia, con la plataforma apagada                        |
 | `npm run lint`, `npm run typecheck` | Revisan el formato y los tipos                                       |
