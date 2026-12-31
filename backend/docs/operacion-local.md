@@ -8,7 +8,7 @@ Abre dos terminales en `innovaverso-cfd`. Ejecuta `npm run dev:backend` en la pr
 
 También puedes abrir una terminal en `backend` y otra en `frontend` y ejecutar `npm run dev` en cada una. En una instalación nueva, ejecuta `npm run setup` en la raíz. Esto instala las dependencias con `npm ci` primero en `backend` y luego en `frontend`.
 
-La web vive en `frontend` y solo necesita `APP_PROTOCOL`, `APP_DOMAIN` y `API_URL`. Los valores por defecto funcionan en local. Si cambias los puertos, copia `frontend/.env.example` a `frontend/.env.local` y mantén el dominio coordinado con el backend. El proxy de Next usa `API_URL` durante la compilación. La web necesita una API disponible para cargar los datos. Las claves de PostgreSQL y de sesiones se quedan en `backend/.env`.
+La web vive en `frontend` y solo necesita `APP_PROTOCOL`, `APP_DOMAIN` y `API_URL`. Los valores por defecto funcionan en local. Si cambias los puertos, copia `frontend/.env.example` a `frontend/.env.local` y mantén el dominio coordinado con el backend. `API_URL` se lee al arrancar: cambiarla no obliga a compilar de nuevo. La web necesita una API disponible para cargar los datos. Las claves de PostgreSQL y de sesiones se quedan en `backend/.env`.
 
 El backend se encuentra en `backend/api` y `backend/challenges`. Los tipos y validaciones de `backend/packages/contracts` son compartidos mediante una dependencia local. Mantén `frontend` y `backend` como carpetas hermanas. Para producción se compilan por separado con `npm run build:backend` y `npm run build:frontend` y se arrancan con `npm run start:backend` y `npm run start:frontend`.
 
@@ -22,7 +22,10 @@ El control del altavoz guarda la preferencia en el navegador por dominio. Para e
 - `npm run demo` reemplaza la organización de ejemplo creada por el script, reinicia el evento y genera nuevas credenciales en `backend/.data/ejemplo.json`. Evita ejecutarlo si quieres conservar sus cambios.
 - `npm run lint`, `npm run typecheck`, `npm test` y `npm run build` comprueban formato, tipos, comportamiento y compilación.
 - `npm test` usa PostgreSQL integrado en `127.0.0.1:54339`, con una base efímera por ejecución. La instancia de pruebas conserva su configuración en `backend/.data/postgres-tests` y la clave en `backend/.data/postgres-tests.key`.
-- `npm run test:e2e` crea organizaciones, cuentas y archivos en el servidor al que apunta. Usa `E2E_URL` con una instancia desechable y su propia base. Si omites la variable, apunta a `http://localhost:3000`.
+- `npm run test:e2e` compila la plataforma, la enciende con una base, unos archivos y unas claves que se borran al terminar, y la recorre con un navegador. Usa los puertos de siempre, así que antes hay que detener `npm run dev`. Para ejecutar solo una parte, con la plataforma ya compilada: `node backend/scripts/e2e.mjs teams`.
+- `npm run test:load` enciende la plataforma compilada de la misma forma y simula a 200 personas. Con `npm run test:load -- --personas=400 --segundos=30` cambia cuántas y cuánto compiten. Falla si alguna petición da error o si más de 5 de cada 100 tardan más de un segundo.
+- Dentro de `frontend`, `npm run test:e2e` usa la plataforma que indique `E2E_URL`, o `http://localhost:3000` si no se indica. Ahí sí quedan las organizaciones y cuentas de prueba.
+- `npm run backup` y `npm run restore` guardan y restauran copias de seguridad. Están explicadas en [Publicar la plataforma](publicacion.md#copias-de-seguridad).
 
 ## Dónde hacer cambios
 
@@ -37,8 +40,8 @@ El control del altavoz guarda la preferencia en el navegador por dominio. Para e
 | `backend/challenges`          | Servicio de retos separado de la plataforma                                                                          |
 | `backend/packages/contracts`  | Tipos y validaciones compartidos                                                                                     |
 | `frontend/e2e`                | Pruebas de navegador con Playwright                                                                                  |
-| `backend/scripts`             | Arranque, migraciones y carga de datos de ejemplo                                                                    |
+| `backend/scripts`             | Arranque, datos de ejemplo, copias de seguridad, pruebas de navegador y de carga                                     |
 
 ## Publicación
 
-Configura `APP_DOMAIN` con el dominio real, `APP_PROTOCOL=https` y DNS y certificados que cubran los subdominios. Cada organización anuncia su propia portada en `/sitemap.xml`. Comprueba también `/robots.txt` y que las direcciones canónicas apunten al dominio público. Los resultados en buscadores y las métricas de usuarios reales requieren un sitio publicado.
+Los dominios, los ajustes y el servidor con HTTPS están en [Publicar la plataforma](publicacion.md). Al terminar, comprueba que las direcciones canónicas apunten al dominio público. Los resultados en buscadores y las métricas de usuarios reales requieren un sitio publicado.
