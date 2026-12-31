@@ -1,7 +1,7 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
-  "files": { "includes": ["**", "!apps/api/migrations", "!**/dist", "!**/.next", "!**/next-env.d.ts"] },
+  "files": { "includes": ["**", "!backend/api/migrations", "!**/dist", "!**/.next", "!**/next-env.d.ts"] },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 110 },
   "javascript": {
     "formatter": { "quoteStyle": "single" },
@@ -15,7 +15,7 @@
   },
   "overrides": [
     {
-      "includes": ["apps/web/**"],
+      "includes": ["frontend/**"],
       "linter": {
         "domains": { "next": "recommended", "react": "recommended" },
         "rules": { "complexity": { "noImportantStyles": "off" } }

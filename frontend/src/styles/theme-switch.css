@@ -1,0 +1,64 @@
+:root[data-theme-wave]::view-transition {
+  pointer-events: none;
+}
+
+:root[data-theme-wave]::view-transition-group(root),
+:root[data-theme-wave]::view-transition-old(root),
+:root[data-theme-wave]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+.theme-ash {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  view-transition-name: theme-ash;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-theme-wave]::view-transition-new(root) {
+    z-index: 1;
+    animation: theme-reveal var(--theme-reveal-duration) linear both;
+  }
+
+  :root[data-theme-wave="sheet"]::view-transition-new(root) {
+    animation: none;
+    mask-image: var(--theme-mask);
+    mask-size: var(--theme-grid);
+    mask-repeat: no-repeat;
+  }
+
+  :root[data-theme-wave]::view-transition-group(theme-ash) {
+    animation: none;
+    z-index: 2;
+  }
+
+  :root[data-theme-wave]::view-transition-new(theme-ash) {
+    animation: theme-ash-settle var(--theme-ash-duration) linear both;
+  }
+}
+
+@keyframes theme-reveal {
+  from,
+  4% {
+    clip-path: circle(0px at var(--theme-origin));
+  }
+  94%,
+  to {
+    clip-path: circle(var(--theme-radius) at var(--theme-origin));
+  }
+}
+
+@keyframes theme-ash-settle {
+  from,
+  90% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}

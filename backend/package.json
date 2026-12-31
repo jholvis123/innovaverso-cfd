@@ -1,0 +1,30 @@
+{
+  "name": "@innovaverso/backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.10"
+  },
+  "workspaces": [
+    "api",
+    "challenges",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs --backend",
+    "build": "tsc -b",
+    "start": "node scripts/start.mjs --backend",
+    "demo": "node scripts/demo.mjs",
+    "test": "tsc -b && vitest run",
+    "db:generate": "npm run db:generate -w @innovaverso/api",
+    "db:migrate": "npm run db:migrate -w @innovaverso/api"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@types/node": "24.19.5",
+    "embedded-postgres": "18.7.0-beta.19",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  }
+}

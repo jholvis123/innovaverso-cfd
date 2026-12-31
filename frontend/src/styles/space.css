@@ -1,0 +1,269 @@
+.cosmic-orbit {
+  position: absolute;
+  pointer-events: none;
+  width: clamp(260px, 40vw, 590px);
+  aspect-ratio: 1;
+  top: 84px;
+  left: 47%;
+  translate: -50% -50%;
+  color: var(--accent);
+  opacity: 0.74;
+}
+.cosmic-orbit[data-aside="true"] {
+  top: 150px;
+  left: 84%;
+}
+.orbit-plane,
+.orbit-ring,
+.orbit-core,
+.meteor {
+  position: absolute;
+}
+.orbit-plane {
+  inset: 0;
+  transform: rotate(-14deg) scaleY(0.35);
+}
+.orbit-ring {
+  inset: 1%;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, currentColor 38%, transparent);
+  border-top-color: transparent;
+}
+.orbit-ring:nth-child(2) {
+  inset: 10%;
+  rotate: 117deg;
+}
+.orbit-ring:nth-child(3) {
+  inset: 23%;
+  rotate: 230deg;
+}
+.orbit-ring::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0;
+  translate: -50% -50%;
+  width: 7px;
+  height: 19px;
+  background: var(--star);
+  border-radius: 50%;
+  box-shadow:
+    0 0 5px 3px currentColor,
+    0 0 28px 10px currentColor;
+}
+.orbit-core {
+  inset: 39%;
+  background: radial-gradient(
+    ellipse,
+    var(--star),
+    transparent 12%,
+    color-mix(in srgb, currentColor 45%, transparent) 20%,
+    transparent 68%
+  );
+  transform: rotate(-12deg) scaleY(0.52);
+}
+.meteor {
+  top: 29%;
+  left: 78%;
+  height: 2px;
+  width: 28%;
+  background: linear-gradient(to right, var(--star), var(--accent), transparent);
+  opacity: 0;
+  rotate: -24deg;
+}
+.admin-heading {
+  position: relative;
+  isolation: isolate;
+}
+.admin-heading .cosmic-orbit {
+  left: 56%;
+  width: min(29vw, 330px);
+  top: 42%;
+  z-index: -1;
+  opacity: 0.52;
+}
+/* Recorta solo la decoración, sin tapar los botones ni sus indicadores de foco. */
+.admin-content {
+  overflow: clip;
+}
+.admin-nav {
+  scroll-margin-bottom: 76px;
+}
+.admin-nav a {
+  scroll-margin-block: 8px 76px;
+}
+[inert] .cosmic-orbit {
+  display: none;
+}
+@media (width <= 700px) {
+  .cosmic-orbit,
+  .cosmic-orbit[data-aside="true"] {
+    left: 80%;
+    top: 52px;
+    opacity: 0.46;
+  }
+  .admin-heading .cosmic-orbit {
+    width: 180px;
+    left: 79%;
+    top: 20px;
+  }
+}
+.solve-burst {
+  position: fixed;
+  z-index: 120;
+  pointer-events: none;
+}
+.solve-burst i {
+  position: absolute;
+  width: 15px;
+  height: 15px;
+  clip-path: polygon(50% 0, 65% 34%, 100% 50%, 65% 66%, 50% 100%, 35% 66%, 0 50%, 35% 34%);
+}
+.solve-burst i:nth-child(3n) {
+  width: 7px;
+  height: 12px;
+  clip-path: none;
+  border-radius: 2px;
+}
+.event-toast:has(.notice-bell) {
+  border-color: var(--accent);
+  background-image: linear-gradient(115deg, var(--soft), var(--panel));
+}
+.success-banner {
+  border: 1px solid var(--good);
+  position: relative;
+  overflow: hidden;
+}
+@keyframes orbital-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes stellar-pulse {
+  from {
+    opacity: 0.4;
+    transform: rotate(-12deg) scale(0.8, 0.38);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(-12deg) scale(1.35, 0.67);
+  }
+}
+@keyframes shooting-star {
+  0%,
+  68% {
+    opacity: 0;
+    transform: translateX(110%) scaleX(0.4);
+  }
+  76% {
+    opacity: 1;
+  }
+  93%,
+  100% {
+    opacity: 0;
+    transform: translateX(-310%) scaleX(1.5);
+  }
+}
+@keyframes bell {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  20%,
+  60% {
+    transform: rotate(18deg);
+  }
+  40%,
+  80% {
+    transform: rotate(-18deg);
+  }
+}
+@keyframes theme-spin {
+  from {
+    transform: rotate(-110deg) scale(0.65);
+    opacity: 0;
+  }
+}
+@keyframes notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(22px) scale(0.95);
+  }
+}
+@keyframes sweep {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(110%);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cosmic-orbit {
+    transition: transform 240ms var(--ease-out);
+  }
+  .cosmic-orbit[data-visible] .orbit-ring {
+    animation: orbital-turn 12s linear infinite;
+  }
+  .cosmic-orbit[data-visible] .orbit-ring:nth-child(2) {
+    animation-duration: 8s;
+    animation-direction: reverse;
+  }
+  .cosmic-orbit[data-visible] .orbit-ring:nth-child(3) {
+    animation-duration: 5s;
+  }
+  .cosmic-orbit[data-visible] .orbit-core {
+    animation: stellar-pulse 2.6s ease-in-out infinite alternate;
+  }
+  .cosmic-orbit[data-visible] .meteor {
+    animation: shooting-star 5s linear -3s infinite;
+  }
+  .theme-icon {
+    animation: theme-spin 260ms var(--ease-out);
+  }
+  .event-toast,
+  .success-banner {
+    animation: notice-in 240ms var(--ease-out);
+  }
+  .notice-bell {
+    transform-origin: 50% 15%;
+    animation: bell 640ms ease-in-out;
+  }
+  .success-banner::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(112deg, transparent 33%, rgb(255 255 255 / 0.24), transparent 66%);
+    animation: sweep 850ms var(--ease-out) both;
+  }
+  .galaxy ~ div h1 {
+    animation: reveal-section 460ms var(--ease-out) backwards;
+  }
+  .galaxy ~ div > figure {
+    animation: preview-arrival 800ms var(--ease-out) 90ms backwards;
+  }
+}
+@keyframes preview-arrival {
+  from {
+    opacity: 0;
+    transform: perspective(1000px) rotateX(9deg) translateY(34px);
+  }
+}
+
+/* La página sigue completa en navegadores sin animaciones vinculadas al desplazamiento. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .landing-features li,
+    .challenge-group:not([inert] *) {
+      animation: section-arrival linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 24%;
+    }
+  }
+}
+@keyframes section-arrival {
+  from {
+    opacity: 0.48;
+    transform: translateY(16px);
+  }
+}

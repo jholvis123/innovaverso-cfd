@@ -1,0 +1,44 @@
+# Innova Verso CTF en local
+
+Desde la raíz del proyecto, con Node 24.10 o superior y las dependencias instaladas:
+
+## Frontend y backend independientes
+
+Abre dos terminales en `innovaverso-cfd`. Ejecuta `npm run dev:backend` en la primera para la API (`127.0.0.1:4000`), las migraciones y los retos (`127.0.0.1:4100`). Ejecuta `npm run dev:frontend` en la segunda para la interfaz (`http://localhost:3000`). Puedes reiniciar uno sin detener el otro.
+
+También puedes abrir una terminal en `backend` y otra en `frontend` y ejecutar `npm run dev` en cada una. En una instalación nueva, ejecuta `npm run setup` en la raíz. Esto instala las dependencias con `npm ci` primero en `backend` y luego en `frontend`.
+
+La web vive en `frontend` y solo necesita `APP_PROTOCOL`, `APP_DOMAIN` y `API_URL`. Los valores por defecto funcionan en local. Si cambias los puertos, copia `frontend/.env.example` a `frontend/.env.local` y mantén el dominio coordinado con el backend. El proxy de Next usa `API_URL` durante la compilación. La web necesita una API disponible para cargar los datos. Las claves de PostgreSQL y de sesiones se quedan en `backend/.env`.
+
+El backend se encuentra en `backend/api` y `backend/challenges`. Los tipos y validaciones de `backend/packages/contracts` son compartidos mediante una dependencia local. Mantén `frontend` y `backend` como carpetas hermanas. Para producción se compilan por separado con `npm run build:backend` y `npm run build:frontend` y se arrancan con `npm run start:backend` y `npm run start:frontend`.
+
+## Efectos
+
+El control del altavoz guarda la preferencia en el navegador por dominio. Para escuchar los avisos en vivo, primero interactúa con la página. Las pestañas ocultas no emiten sonidos. El movimiento reducido del sistema desactiva el polvo, las órbitas y la celebración. La onda de color y `public/sounds/chasquido.mp3` están adaptados de la landing Astro de InnovaVerso. El resto de efectos sonoros se sintetiza en el navegador.
+
+## Otros comandos
+
+- `npm run dev` inicia la web, la API, los retos y el compilador. Usa `Ctrl+C` para detenerlos.
+- `npm run demo` reemplaza la organización de ejemplo creada por el script, reinicia el evento y genera nuevas credenciales en `backend/.data/ejemplo.json`. Evita ejecutarlo si quieres conservar sus cambios.
+- `npm run lint`, `npm run typecheck`, `npm test` y `npm run build` comprueban formato, tipos, comportamiento y compilación.
+- `npm test` usa PostgreSQL integrado en `127.0.0.1:54339`, con una base efímera por ejecución. La instancia de pruebas conserva su configuración en `backend/.data/postgres-tests` y la clave en `backend/.data/postgres-tests.key`.
+- `npm run test:e2e` crea organizaciones, cuentas y archivos en el servidor al que apunta. Usa `E2E_URL` con una instancia desechable y su propia base. Si omites la variable, apunta a `http://localhost:3000`.
+
+## Dónde hacer cambios
+
+| Ruta                          | Responsabilidad                                                                                                      |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `frontend/src/app/(platform)` | Portada de la plataforma, creación e inicio de sesión                                                                |
+| `frontend/src/app/o/[slug]`   | Páginas por organización; `(site)` contiene la participación y `admin` la gestión                                    |
+| `frontend/src/components`     | Componentes por función: `admin`, `challenges`, `scoreboard`, `account`, `teams`, `live` y controles comunes en `ui` |
+| `frontend/src/styles`         | Estilos de navegación, paneles y movimiento. Los colores y las utilidades comunes están en `app/globals.css`         |
+| `frontend/src/lib/seo.ts`     | Metadatos de páginas públicas; los mapas del sitio y las reglas de rastreo están en `app`                            |
+| `backend/api/src`             | Permisos y servicios por módulo; migraciones SQL en `backend/api/migrations`                                         |
+| `backend/challenges`          | Servicio de retos separado de la plataforma                                                                          |
+| `backend/packages/contracts`  | Tipos y validaciones compartidos                                                                                     |
+| `frontend/e2e`                | Pruebas de navegador con Playwright                                                                                  |
+| `backend/scripts`             | Arranque, migraciones y carga de datos de ejemplo                                                                    |
+
+## Publicación
+
+Configura `APP_DOMAIN` con el dominio real, `APP_PROTOCOL=https` y DNS y certificados que cubran los subdominios. Cada organización anuncia su propia portada en `/sitemap.xml`. Comprueba también `/robots.txt` y que las direcciones canónicas apunten al dominio público. Los resultados en buscadores y las métricas de usuarios reales requieren un sitio publicado.

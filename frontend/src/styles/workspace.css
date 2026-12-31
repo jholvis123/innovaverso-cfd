@@ -1,0 +1,85 @@
+.admin-content {
+  background: radial-gradient(
+    ellipse 70% 340px at 85% 0%,
+    color-mix(in srgb, var(--accent) 8%, transparent),
+    transparent
+  );
+}
+.admin-heading h1 {
+  display: flex;
+  align-items: center;
+  gap: 0.35em;
+}
+.admin-heading h1::before {
+  content: "";
+  width: 0.45em;
+  height: 0.45em;
+  flex: none;
+  background: var(--accent);
+  clip-path: polygon(50% 0, 64% 36%, 100% 50%, 64% 64%, 50% 100%, 36% 64%, 0 50%, 36% 36%);
+}
+.event-card,
+.metric {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.event-card::before,
+.metric::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at 100% 0,
+    color-mix(in srgb, var(--accent) 17%, transparent),
+    transparent 67%
+  );
+}
+.event-card::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  width: 132px;
+  height: 56px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  color: var(--accent);
+  opacity: 0.3;
+  right: -54px;
+  bottom: -6px;
+  transform: rotate(-35deg);
+  box-shadow:
+    0 0 0 9px var(--soft),
+    0 0 0 10px currentColor;
+}
+.admin-nav [aria-current="page"] {
+  box-shadow: inset 3px 0 var(--accent);
+}
+.admin-nav [aria-current="page"] svg {
+  color: var(--accent);
+}
+.site-nav a:focus-visible {
+  outline-offset: -2px;
+}
+.challenge-group {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 210px;
+  padding: 6px;
+  margin-inline: -6px;
+}
+main table tbody tr:focus-within {
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+@media (width < 64rem) {
+  html:has(.admin-content) {
+    scroll-padding-top: 80px;
+  }
+}
+@media (forced-colors: active) {
+  nav a[aria-current="page"] {
+    text-decoration: underline;
+  }
+}
