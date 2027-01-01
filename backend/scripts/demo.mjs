@@ -56,6 +56,12 @@ const firstNames = [
   'Karen',
 ];
 const initials = 'ABCDFGLMPRSTV';
+const praise = [
+  'Se entiende bien y engancha.',
+  'Me costó, pero aprendí algo nuevo.',
+  'La pista ayudó mucho.',
+];
+const complaints = ['El enunciado podría ser más claro.', 'Se me hizo largo.'];
 const wrongAnswers = ['no sé', 'flag{prueba}', '1234', 'admin', 'flag{casi}', 'contraseña', 'hola mundo'];
 
 /** Azar que se repite igual cada vez: los datos de ejemplo no cambian entre una carga y otra. */
@@ -73,6 +79,7 @@ const database = new pg.Client({ connectionString: process.env.DATABASE_OWNER_UR
 await database.connect();
 const { Config } = await import('../api/dist/core/config.js');
 const { createApp } = await import('../api/dist/create-app.js');
+const { exampleSite } = await import('../api/dist/sites/example.js');
 const app = await createApp(new Config(process.env, root), { logger: ['error'] });
 
 try {
@@ -138,7 +145,7 @@ async function idOf(name) {
   return rows[0].id;
 }
 
-/** Una persona que usa una de las páginas desde su navegador. */
+/** Una persona que usa una de las páginas desde su navegador. Envía datos o, con un `FormData`, archivos. */
 function browser(name) {
   const api = `http://127.0.0.1:${app.getHttpServer().address().port}/api/v1`;
   const host = `${name}.${process.env.APP_DOMAIN}`;
@@ -150,9 +157,9 @@ function browser(name) {
         'x-forwarded-host': host,
         origin: `${process.env.APP_PROTOCOL}://${host}`,
         ...(cookie && { cookie }),
-        ...(body && { 'content-type': 'application/json' }),
+        ...(body && !(body instanceof FormData) && { 'content-type': 'application/json' }),
       },
-      body: body && JSON.stringify(body),
+      body: body instanceof FormData ? body : body && JSON.stringify(body),
     });
     const received = response.headers.getSetCookie().map((item) => item.split(';')[0]);
     if (received.length > 0) cookie = received.join('; ');
@@ -178,7 +185,7 @@ async function createPage() {
     event: {
       name: 'Reto de ciberseguridad',
       startsAt: new Date(startedAt).toISOString(),
-      endsAt: new Date(startedAt + 6 * hour).toISOString(),
+      endsAt: new Date(startedAt + 7 * day).toISOString(),
       mode: 'teams',
       registration: 'code',
       divisions: ['Principiantes', 'Avanzados'],
@@ -194,6 +201,7 @@ async function createPage() {
       'Esta página es una **demostración**: el colegio, los equipos y los resultados son inventados.\n\nLos retos sí funcionan. Entra y resuélvelos.',
   });
   const event = await owner('GET', `/o/${slug}/admin/event`);
+  await arrangeChallenges(owner, event);
   const participant = browser(slug);
   await participant('POST', `/o/${slug}/join`, {
     displayName: 'Persona de ejemplo',
@@ -209,6 +217,62 @@ async function createPage() {
     title: 'Todo lo que ves aquí es un ejemplo',
     body: 'Los nombres y los resultados son inventados. Sirven para conocer la plataforma antes de crear tu página.',
   });
+}
+
+/** Lo que una organización suele preparar: módulos, un reto con su propia página y qué ven los equipos. */
+async function arrangeChallenges(owner, event) {
+  const admin = `/o/${slug}/admin`;
+  const upload = new FormData();
+  upload.append('file', new Blob([exampleSite()]), 'biblioteca.zip');
+  const site = await owner('POST', `${admin}/sites`, upload);
+  await owner('PUT', `${admin}/modules`, {
+    modules: [
+      {
+        name: 'Para empezar',
+        description: 'Retos cortos, sin conocimientos previos.',
+        divisionIds: null,
+      },
+      {
+        name: 'Para pensar',
+        description: 'Piden leer código, buscar herramientas y un poco de paciencia.',
+        divisionIds: null,
+      },
+    ],
+  });
+  const [first, second] = await owner('GET', `${admin}/modules`);
+  const challenges = await owner('GET', `${admin}/challenges`);
+  const ids = (isEasy) =>
+    challenges.filter((item) => (item.difficulty === 'easy') === isEasy).map(({ id }) => id);
+  await owner('PATCH', `${admin}/challenges`, { ids: ids(true), moduleId: first.id });
+  await owner('PATCH', `${admin}/challenges`, { ids: ids(false), moduleId: second.id });
+  await owner('POST', `${admin}/challenges`, {
+    name: 'La biblioteca del barrio',
+    category: 'Web',
+    difficulty: 'medium',
+    description:
+      'El buscador de la biblioteca encuentra libros, pero la base de datos guarda algo más. Esta página la subió la organización: es la de ejemplo del editor de retos.',
+    state: 'visible',
+    kind: 'site',
+    siteId: site.id,
+    scoring: 'static',
+    points: 200,
+    minPoints: 200,
+    decay: 20,
+    maxAttempts: null,
+    connectionInfo: '',
+    template: null,
+    templateConfig: null,
+    answers: [],
+    hints: [{ content: 'Escribe una comilla simple en el buscador y mira qué pasa.', cost: 0 }],
+    requires: [],
+    moduleId: second.id,
+    topics: ['Inyección SQL'],
+    tags: ['página propia'],
+    solution:
+      "Lo que se escribe pasa a formar parte de la consulta. Con `' union select texto, '' from notas --` la página muestra otra tabla, y ahí está la respuesta.",
+    solutionTime: 'solved',
+  });
+  await owner('PUT', `${admin}/event`, { ...event, showSubmissions: true, ratings: 'public' });
 }
 
 /** Una empresa que acaba de crear su página: todavía no cambia nada ni invita a nadie. */
@@ -349,7 +413,18 @@ async function fillEvent() {
       });
       await insert('solves', { ...row, submission_id: submission, created_at: at });
       solved.add(challenge.id);
+      if (random() < 0.3) await rate(challenge, member, new Date(time + minute));
     }
+  }
+
+  async function rate(challenge, member, at) {
+    const positive = random() < 0.85 - order[challenge.difficulty] * 0.1;
+    const comment = random() < 0.35 ? pick(positive ? praise : complaints) : '';
+    await database.query(
+      `insert into challenge_ratings (org_id, challenge_id, membership_id, positive, comment, created_at)
+       values ($1, $2, $3, $4, $5, $6)`,
+      [org, challenge.id, member, positive, comment, at],
+    );
   }
 
   async function fail(team, members, challenge, from, skill) {
