@@ -129,6 +129,8 @@ export const newChallenge = (changes: Partial<ChallengeInput> = {}): ChallengeIn
   minPoints: 100,
   decay: 20,
   maxAttempts: null,
+  kind: 'question',
+  siteId: null,
   connectionInfo: '',
   template: null,
   templateConfig: null,
@@ -142,16 +144,22 @@ export async function startApi({ databaseUrl = inject('databaseUrl') } = {}) {
   const filesDir = mkdtempSync(join(tmpdir(), 'innovaverso-'));
   const secret = () => randomBytes(32).toString('hex');
 
-  /** En estas pruebas el servicio de retos web solo apunta lo que le piden. */
-  const copyRequests: { method: string; id: string; body: any; authorization: string }[] = [];
+  /** En estas pruebas el servicio de retos web solo apunta lo que le piden, y recuerda las páginas. */
+  const copyRequests: { method: string; path: string; id: string; body: any; authorization: string }[] = [];
+  const knownSites = new Set<string>();
   const copies = createServer(async (request, response) => {
-    const body = Buffer.concat(await request.toArray()).toString();
+    const body = Buffer.concat(await request.toArray());
+    const [, , kind, id] = request.url!.split('/') as [string, string, string, string];
+    const content = kind === 'copies' && body.length > 0 ? JSON.parse(body.toString()) : body;
     copyRequests.push({
       method: request.method!,
-      id: request.url!.split('/').at(-1)!,
-      body: JSON.parse(body),
+      path: request.url!,
+      id,
+      body: content,
       authorization: request.headers.authorization!,
     });
+    if (kind === 'sites') knownSites.add(id);
+    response.statusCode = content.site && !knownSites.has(content.site) ? 409 : 200;
     response.end('{}');
   });
   await new Promise<void>((resolve) => copies.listen(0, '127.0.0.1', resolve));
@@ -236,6 +244,8 @@ export async function startApi({ databaseUrl = inject('databaseUrl') } = {}) {
     baseUrl,
     config,
     copyRequests,
+    /** Como si el servicio de retos se hubiera reiniciado. */
+    forgetSites: () => knownSites.clear(),
     createOrganization,
     browser: (host?: string) => new Browser(baseUrl, host),
     missingId: () => randomUUID(),

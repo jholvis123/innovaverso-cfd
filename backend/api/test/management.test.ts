@@ -205,10 +205,11 @@ describe('retos', () => {
       ],
     });
     const saved = ok(await org.owner.get(org.path(`/admin/challenges/${id}`)));
-    const { files: _, solves: __, id: ___, ...input } = saved;
+    const { files: _, solves: __, id: ___, site: ____, ...input } = saved;
     ok(
       await org.owner.put(org.path(`/admin/challenges/${id}`), {
         ...input,
+        siteId: null,
         name: 'Dos',
         hints: [saved.hints[1]],
       }),
@@ -252,6 +253,7 @@ describe('retos', () => {
     const reply = await org.owner.post(org.path('/admin/challenges/test'), {
       answers: [{ kind: 'pattern', value: '(a+)+b', tolerant: false }],
       answer: 'a'.repeat(900),
+      inCopy: false,
     });
     expect(ok(reply)).toMatchObject({ correct: false });
     expect(performance.now() - start).toBeLessThan(500);
@@ -345,6 +347,19 @@ describe('resumen e informes', () => {
       challenges: [{ solves: 1, tried: 1, attempts: 2, firstSolveMinutes: 60 }],
       categories: [{ name: 'Web', challenges: 1, solvedShare: 100 }],
     });
+  });
+
+  it('dice cuántas personas ayudan a organizar, con las que tienen una invitación por usar', async () => {
+    const org = await api.createOrganization();
+    const helpers = async () => ok<Overview>(await org.owner.get(org.path('/admin/overview'))).helpers;
+    const invitation = (role: string) => ({ role, note: '', maxUses: 1, days: 1 });
+    ok(await org.owner.post(org.path('/admin/invitations'), invitation('player')));
+    await org.join('Ana');
+    expect(await helpers()).toBe(0);
+    ok(await org.owner.post(org.path('/admin/invitations'), invitation('author')));
+    expect(await helpers()).toBe(1);
+    await org.invite('admin');
+    expect(await helpers()).toBe(2);
   });
 
   it('las descargas no dejan que un nombre se ejecute como fórmula en Excel', async () => {

@@ -6,7 +6,8 @@ import {
   type PackItem,
   type WebTemplateId,
 } from '@innovaverso/contracts';
-import { starryPng, tcpCapture, zip } from './formats.js';
+import { zip } from '@innovaverso/sites';
+import { starryPng, tcpCapture } from './formats.js';
 
 export interface PackChallenge {
   /** Identificador dentro del paquete, para los requisitos. */
@@ -251,8 +252,8 @@ function capture(answer: string, now: Date): PackChallenge {
 
 function hiddenArchive(answer: string): PackChallenge {
   const archive = zip([
-    { name: 'leeme.txt', content: 'No todo lo que brilla es una estrella.\n' },
-    { name: 'nota.txt', content: `${answer}\n` },
+    ['leeme.txt', 'No todo lo que brilla es una estrella.\n'],
+    ['nota.txt', `${answer}\n`],
   ]);
   return {
     key: 'hidden-archive',

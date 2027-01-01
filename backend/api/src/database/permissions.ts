@@ -19,6 +19,7 @@ export const tablePrivileges: Record<string, Privilege[]> = {
   divisions: all,
   teams: all,
   participants: all,
+  sites: all,
   challenges: all,
   challenge_answers: all,
   challenge_hints: all,

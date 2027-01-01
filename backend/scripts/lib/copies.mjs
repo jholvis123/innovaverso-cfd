@@ -164,10 +164,11 @@ async function appliedMigrations(client) {
   return applied.rows.map((row) => row.hash);
 }
 
-/** Archivos que la base menciona: los de los retos y los logotipos. */
+/** Archivos que la base menciona: los de los retos, las páginas subidas y los logotipos. */
 async function storedKeys(client) {
   const { rows } = await client.query(
     `select storage_key as key from challenge_files
+     union all select storage_key from sites
      union all select logo_key from organizations where logo_key is not null`,
   );
   return rows.map((row) => row.key);

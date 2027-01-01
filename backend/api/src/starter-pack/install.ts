@@ -38,6 +38,7 @@ export async function installStarterPack(tx: Tx, storage: FileStorage, target: T
           state: target.state,
           points: item.points,
           minPoints: item.points,
+          kind: item.template ? 'template' : 'question',
           template: item.template,
           templateConfig: item.template && findWebTemplate(item.template).config,
         })

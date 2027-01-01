@@ -1,6 +1,7 @@
 import {
   ACCENTS,
   ANSWER_KINDS,
+  CHALLENGE_KINDS,
   CHALLENGE_STATES,
   DIFFICULTIES,
   EVENT_MODES,
@@ -339,6 +340,27 @@ export const participants = pgTable(
 
 // Retos
 
+/** Páginas que subió la organización. Un mismo archivo puede servir a retos de varios eventos. */
+export const sites = pgTable(
+  'sites',
+  {
+    id: id(),
+    orgId: orgId(),
+    name: text().notNull(),
+    size: integer().notNull(),
+    files: integer().notNull(),
+    start: text().notNull(),
+    php: boolean().notNull(),
+    /** Cada equipo recibe una respuesta distinta dentro de la página. */
+    personal: boolean().notNull(),
+    warnings: jsonb().$type<string[]>().notNull(),
+    sha256: text().notNull(),
+    storageKey: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique().on(t.orgId, t.id), ownOrganization()],
+);
+
 export const challenges = pgTable(
   'challenges',
   {
@@ -355,6 +377,8 @@ export const challenges = pgTable(
     minPoints: integer().notNull(),
     decay: integer().notNull().default(20),
     maxAttempts: integer(),
+    kind: text({ enum: CHALLENGE_KINDS }).notNull(),
+    siteId: uuid(),
     connectionInfo: text().notNull().default(''),
     template: text({ enum: WEB_TEMPLATE_IDS }),
     templateConfig: jsonb().$type<WebTemplateConfig>(),
@@ -367,8 +391,12 @@ export const challenges = pgTable(
       'cascade',
     ),
     foreignKey({ columns: [t.orgId, t.authorId], foreignColumns: [memberships.orgId, memberships.id] }),
+    foreignKey({ columns: [t.orgId, t.siteId], foreignColumns: [sites.orgId, sites.id] }),
     unique().on(t.orgId, t.id),
     unique().on(t.orgId, t.eventId, t.id),
+    index().on(t.siteId),
+    check('challenges_template_kind', sql`(${t.kind} = 'template') = (${t.template} is not null)`),
+    check('challenges_site_kind', sql`${t.siteId} is null or ${t.kind} = 'site'`),
     ownOrganization(),
   ],
 );

@@ -3,7 +3,7 @@ import {
   type AdminChallengeRow,
   type AnswerResult,
   type AnswerTest,
-  answerRuleSchema,
+  answerTestSchema,
   type BoardView,
   type ChallengeData,
   type ChallengeDetail,
@@ -14,6 +14,8 @@ import {
   challengeStatesSchema,
   idSchema,
   submitAnswerSchema,
+  type TestCopyData,
+  testCopySchema,
   type WebCopy,
 } from '@innovaverso/contracts';
 import {
@@ -21,28 +23,24 @@ import {
   Controller,
   Delete,
   Get,
-  Header,
   HttpCode,
   Param,
   Post,
   Put,
-  StreamableFile,
+  type StreamableFile,
   UploadedFile,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { z } from 'zod';
+import type { z } from 'zod';
 import { Access } from '../core/access.js';
 import { Org, type OrgContext } from '../core/context.js';
+import { download } from '../files/download.js';
 import { FileStorage } from '../files/file-storage.js';
 import { maxChallengeFile, requireFile, SingleFile, type UploadedFileInfo } from '../files/uploads.js';
 import { AdminChallengesService } from './admin-challenges.service.js';
 import { ChallengesService } from './challenges.service.js';
 
 const id = { schema: idSchema };
-const testSchema = z.object({
-  answers: z.array(answerRuleSchema).max(20),
-  answer: submitAnswerSchema.shape.answer,
-});
 
 @ApiTags('Retos')
 @Controller('o/:slug')
@@ -95,17 +93,17 @@ export class ChallengesController {
     return this.challenges.openCopy(ctx, challenge);
   }
 
-  /** Siempre se descarga, nunca se abre en el navegador: un archivo HTML no puede actuar como parte de la página. */
+  /** Borra lo que el equipo hizo en su copia y la abre como el primer día. */
+  @Post('challenges/:id/copy/reset')
+  @HttpCode(200)
+  resetCopy(@Org() ctx: OrgContext, @Param('id', id) challenge: string): Promise<WebCopy> {
+    return this.challenges.openCopy(ctx, challenge, true);
+  }
+
   @Get('files/:id/:name')
-  @Header('X-Content-Type-Options', 'nosniff')
-  @Header('Cache-Control', 'private, no-store')
   async file(@Org() ctx: OrgContext, @Param('id', id) fileId: string): Promise<StreamableFile> {
     const file = await this.challenges.file(ctx, fileId);
-    return new StreamableFile(this.storage.read(file.storageKey), {
-      type: 'application/octet-stream',
-      length: file.size,
-      disposition: `attachment; filename*=UTF-8''${encodeURIComponent(file.name).replace(/['()*]/g, escape)}`,
-    });
+    return download(this.storage.read(file.storageKey), file.name, file.size);
   }
 }
 
@@ -139,8 +137,17 @@ export class AdminChallengesController {
 
   @Post('test')
   @HttpCode(200)
-  test(@Body({ schema: testSchema }) body: z.output<typeof testSchema>): AnswerTest {
-    return this.challenges.testAnswer(body.answers, body.answer);
+  test(
+    @Org() ctx: OrgContext,
+    @Body({ schema: answerTestSchema }) body: z.output<typeof answerTestSchema>,
+  ): AnswerTest {
+    return this.challenges.testAnswer(ctx, body);
+  }
+
+  @Post('test/copy')
+  @HttpCode(200)
+  testCopy(@Org() ctx: OrgContext, @Body({ schema: testCopySchema }) body: TestCopyData): Promise<WebCopy> {
+    return this.challenges.testCopy(ctx, body);
   }
 
   @Get(':id')

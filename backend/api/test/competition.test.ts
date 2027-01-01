@@ -131,6 +131,7 @@ describe('qué se ve y cuándo', () => {
     const locked = await org.addChallenge({
       name: 'Segundo',
       description: 'Texto reservado',
+      kind: 'server',
       connectionInfo: 'servidor.test',
       hints: [{ content: 'Pista', cost: 0 }],
       requires: [first],
@@ -343,6 +344,7 @@ describe('puntos y marcador', () => {
 
 describe('retos web', () => {
   const web = {
+    kind: 'template',
     template: 'cookies',
     templateConfig: { siteName: 'Club', intro: 'Hola' },
     answers: [],

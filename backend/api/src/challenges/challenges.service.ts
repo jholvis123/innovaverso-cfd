@@ -25,17 +25,23 @@ import {
   challengeRequirements,
   challenges,
   hintUnlocks,
+  sites,
   solves,
   submissions,
   teams,
 } from '../database/schema.js';
 import { frozenAt, requireRunning, requireStarted } from '../events/event-view.js';
 import { findTeam, ScoreboardService } from '../scoreboard/scoreboard.service.js';
-import { WebCopiesService } from '../web-copies/web-copies.service.js';
+import {
+  type ChallengeRow,
+  hasCopy,
+  hasOwnAnswers,
+  type WebChallenge,
+  WebCopiesService,
+} from '../web-copies/web-copies.service.js';
 import { matches } from './answers.js';
 import { fileView } from './file-view.js';
 
-type ChallengeRow = typeof challenges.$inferSelect;
 type Requirement = ChallengeDetail['requires'][number];
 
 const maxFailuresPerMinute = 10;
@@ -102,6 +108,7 @@ export class ChallengesService {
           description: '',
           connectionInfo: '',
           hasWebCopy: false,
+          canReset: false,
           files: [],
           hints: [],
           maxAttempts: null,
@@ -131,7 +138,9 @@ export class ChallengesService {
         requires,
         description: row.description,
         connectionInfo: row.connectionInfo,
-        hasWebCopy: row.template !== null,
+        hasWebCopy: hasCopy(row),
+        // Las plantillas no guardan nada: volver a empezar no cambiaría nada.
+        canReset: row.site !== null,
         files: files.map((file) => fileView(ctx, file)),
         hints: hints.map(({ hint, unlock }) => hintView(hint, unlock !== null || staff(ctx))),
         maxAttempts: row.maxAttempts,
@@ -234,16 +243,16 @@ export class ChallengesService {
     });
   }
 
-  async openCopy(ctx: OrgContext, id: string): Promise<WebCopy> {
+  async openCopy(ctx: OrgContext, id: string, reset = false): Promise<WebCopy> {
     if (!staff(ctx)) requireRunning(ctx);
     const owner = staff(ctx) ? `prueba:${ctx.member!.id}` : requireTeam(ctx).id;
     const challenge = await this.db.org(ctx.org.id, async (tx) => {
       const row = await this.find(tx, ctx, id);
-      if (!row.template) throw notFound('Este reto no tiene una copia web.');
+      if (!hasCopy(row)) throw notFound('Este reto no tiene una página que abrir.');
       if (!staff(ctx)) await this.requireUnlocked(tx, ctx, id);
       return row;
     });
-    return this.copies.open(ctx, challenge, owner);
+    return this.copies.open(ctx, challenge, owner, reset);
   }
 
   /** Archivo de un reto que esta persona puede ver. */
@@ -272,14 +281,16 @@ export class ChallengesService {
     });
   }
 
-  private async find(tx: Tx, ctx: OrgContext, id: string): Promise<ChallengeRow> {
+  private async find(tx: Tx, ctx: OrgContext, id: string): Promise<WebChallenge> {
     if (!staff(ctx)) requireStarted(ctx);
     const [row] = await tx
-      .select()
+      .select({ challenge: challenges, site: sites })
       .from(challenges)
+      .leftJoin(sites, eq(sites.id, challenges.siteId))
       .where(and(eq(challenges.id, id), eq(challenges.eventId, ctx.event.id)));
-    if (!row || (row.state !== 'visible' && !staff(ctx))) throw notFound('Ese reto ya no está disponible.');
-    return row;
+    if (!row || (row.challenge.state !== 'visible' && !staff(ctx)))
+      throw notFound('Ese reto ya no está disponible.');
+    return { ...row.challenge, site: row.site };
   }
 
   private card(
@@ -365,14 +376,12 @@ export class ChallengesService {
     );
   }
 
-  private async check(tx: Tx, ctx: OrgContext, challenge: ChallengeRow, owner: string, answer: string) {
-    if (challenge.template) {
-      const secret = this.copies.secretOf(challenge.id, owner);
+  private async check(tx: Tx, ctx: OrgContext, challenge: WebChallenge, owner: string, answer: string) {
+    if (hasOwnAnswers(challenge)) {
       const rules: AnswerRule[] = [
         { kind: 'exact', value: this.copies.answerOf(ctx, challenge.id, owner), tolerant: true },
       ];
-      // Se compara solo lo que va entre llaves: cambiar el prefijo del evento no invalida las copias abiertas.
-      return { rules, correct: answer.toLowerCase().endsWith(`{${secret}}`) };
+      return { rules, correct: this.copies.accepts(challenge.id, owner, answer) };
     }
     const rules = await tx
       .select()
@@ -385,11 +394,11 @@ export class ChallengesService {
   private async findOwner(
     tx: Tx,
     ctx: OrgContext,
-    challenge: ChallengeRow,
+    challenge: WebChallenge,
     teamId: string,
     answer: string,
   ): Promise<string | null> {
-    const secret = challenge.template && /\{([a-z2-7]{20})\}$/i.exec(answer)?.[1]?.toLowerCase();
+    const secret = hasOwnAnswers(challenge) && /\{([a-z2-7]{20})\}$/i.exec(answer)?.[1]?.toLowerCase();
     if (!secret) return null;
     const others = await tx.select({ id: teams.id }).from(teams).where(eq(teams.eventId, ctx.event.id));
     return (

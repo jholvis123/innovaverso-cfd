@@ -74,6 +74,10 @@ describe('copias de seguridad', () => {
     org = await source.api.createOrganization({ pack: 'starter' });
     const challenge = await org.addChallenge({ name: 'Con archivo', description: text });
     fileUrl = await upload(org, challenge);
+    const page = new FormData();
+    page.set('file', new Blob(['<p>{{respuesta}}</p>']), 'pagina.html');
+    const site = ok(await org.owner.post(org.path('/admin/sites'), page));
+    await org.addChallenge({ name: 'Con página', kind: 'site', siteId: site.id, answers: [] });
     person = await org.join('Ana');
     ok(await person.post(org.path(`/challenges/${challenge}/answer`), { answer: 'flag{no}' }));
     ok(await person.post(org.path(`/challenges/${challenge}/answer`), { answer: 'flag{ok}' }));

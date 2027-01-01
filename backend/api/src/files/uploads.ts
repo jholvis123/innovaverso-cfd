@@ -18,6 +18,7 @@ import { FileStorage } from './file-storage.js';
 
 const megabyte = 1024 * 1024;
 export const maxChallengeFile = 100 * megabyte;
+export const maxSite = 20 * megabyte;
 export const maxLogo = 2 * megabyte;
 
 /** Lo subido va primero a una carpeta temporal del disco, sin ocupar memoria. */

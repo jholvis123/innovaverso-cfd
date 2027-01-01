@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -45,6 +45,11 @@ export class FileStorage {
 
   read(key: string): Readable {
     return createReadStream(this.path(key));
+  }
+
+  /** El archivo entero, para los que son pequeños. */
+  content(key: string): Promise<Buffer<ArrayBuffer>> {
+    return readFile(this.path(key));
   }
 
   async remove(...keys: string[]): Promise<void> {

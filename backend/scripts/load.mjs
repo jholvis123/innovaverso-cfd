@@ -185,6 +185,8 @@ async function prepareEvent() {
       minPoints: 100,
       decay: 20,
       maxAttempts: null,
+      kind: 'question',
+      siteId: null,
       connectionInfo: '',
       template: null,
       templateConfig: null,

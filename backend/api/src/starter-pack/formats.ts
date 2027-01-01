@@ -48,40 +48,6 @@ function pngChunk(type: string, data: Buffer): Buffer {
   return chunk;
 }
 
-/** Archivo ZIP sin comprimir. */
-export function zip(files: { name: string; content: string }[]): Buffer {
-  const parts: Buffer[] = [];
-  const directory: Buffer[] = [];
-  let offset = 0;
-  for (const file of files) {
-    const name = Buffer.from(file.name, 'utf8');
-    const content = Buffer.from(file.content, 'utf8');
-    const common = Buffer.alloc(26);
-    // Versión 2.0, nombres en UTF-8, sin compresión y fecha 1-1-2026.
-    common.writeUInt16LE(20, 0);
-    common.writeUInt16LE(0x0800, 2);
-    common.writeUInt16LE(((2026 - 1980) << 9) | (1 << 5) | 1, 8);
-    common.writeUInt32LE(crc32(content), 10);
-    common.writeUInt32LE(content.length, 14);
-    common.writeUInt32LE(content.length, 18);
-    common.writeUInt16LE(name.length, 22);
-    const local = Buffer.concat([Buffer.from('504b0304', 'hex'), common, name, content]);
-    const position = Buffer.alloc(14);
-    position.writeUInt32LE(offset, 10);
-    directory.push(Buffer.concat([Buffer.from('504b01021400', 'hex'), common, position, name]));
-    parts.push(local);
-    offset += local.length;
-  }
-  const index = Buffer.concat(directory);
-  const end = Buffer.alloc(22);
-  end.set(Buffer.from('504b0506', 'hex'));
-  end.writeUInt16LE(files.length, 8);
-  end.writeUInt16LE(files.length, 10);
-  end.writeUInt32LE(index.length, 12);
-  end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...parts, index, end]);
-}
-
 interface Host {
   mac: string;
   ip: string;

@@ -1,5 +1,13 @@
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { migrate as runMigrations } from 'drizzle-orm/node-postgres/migrator';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { createTemporaryDatabase, useTestServer } from '../../scripts/lib/postgres.mjs';
+import { migrate } from '../dist/database/migrate.js';
 import { tablePrivileges } from '../dist/database/permissions.js';
 
 /**
@@ -37,8 +45,8 @@ describe('separación entre organizaciones en la base de datos', () => {
       );
       ids[key].event = event.rows[0].id;
       const challenge = await owner.query(
-        `insert into challenges (org_id, event_id, name, category, difficulty, points, min_points)
-         values ($1, $2, $3, 'Web', 'easy', 100, 50) returning id`,
+        `insert into challenges (org_id, event_id, name, category, difficulty, points, min_points, kind)
+         values ($1, $2, $3, 'Web', 'easy', 100, 50, 'question') returning id`,
         [ids[key].org, ids[key].event, `Reto de ${key}`],
       );
       ids[key].challenge = challenge.rows[0].id;
@@ -128,5 +136,49 @@ describe('separación entre organizaciones en la base de datos', () => {
     expect(rows.map((row) => row.name).sort()).toEqual(Object.keys(tablePrivileges).sort());
     for (const row of rows.filter((row) => row.owned))
       expect(row, row.name).toMatchObject({ protected: true, rule: true });
+  });
+});
+
+describe('actualizar una plataforma que ya tenía datos', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'innovaverso-cambios-'));
+  afterAll(() => rmSync(folder, { recursive: true, force: true }));
+
+  it('cada reto conserva lo suyo y recibe su tipo', async () => {
+    useTestServer();
+    const database = await createTemporaryDatabase();
+    const client = new pg.Client({ connectionString: database.ownerUrl });
+    await client.connect();
+    try {
+      // La base tal como la dejó la primera versión.
+      cpSync(fileURLToPath(new URL('../migrations', import.meta.url)), folder, { recursive: true });
+      const journal = join(folder, 'meta/_journal.json');
+      const { entries, ...rest } = JSON.parse(readFileSync(journal, 'utf8'));
+      writeFileSync(journal, JSON.stringify({ ...rest, entries: entries.slice(0, 1) }));
+      await runMigrations(drizzle(client), { migrationsFolder: folder });
+      await client.query(`
+        with org as (
+          insert into organizations (slug, name, kind, accent, theme, time_zone)
+          values ('antes', 'Antes', 'school', 'violet', 'dark', 'America/La_Paz') returning id
+        ), event as (
+          insert into events (org_id, name, mode, registration, join_code, starts_at, ends_at, is_current)
+          select id, 'Evento', 'teams', 'code', 'ABCD', now(), now() + interval '1 day', true from org
+          returning id, org_id
+        )
+        insert into challenges (org_id, event_id, name, category, difficulty, points, min_points, template, connection_info)
+        select org_id, event.id, reto.name, 'Web', 'easy', 100, 50, reto.template, reto.info
+        from event, (values ('uno', null, ''), ('dos', 'cookies', ''), ('tres', null, 'nc servidor 1234')) reto (name, template, info)`);
+      await migrate(database.ownerUrl, database.appRole);
+      const { rows } = await client.query(
+        'select name, kind, template, connection_info from challenges order by name',
+      );
+      expect(rows).toEqual([
+        { name: 'dos', kind: 'template', template: 'cookies', connection_info: '' },
+        { name: 'tres', kind: 'server', template: null, connection_info: 'nc servidor 1234' },
+        { name: 'uno', kind: 'question', template: null, connection_info: '' },
+      ]);
+    } finally {
+      await client.end();
+      await database.drop();
+    }
   });
 });

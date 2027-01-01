@@ -1,6 +1,6 @@
 import { eventPhase, type Overview, type OverviewAlert, plural } from '@innovaverso/contracts';
 import { Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, lt, sql } from 'drizzle-orm';
 import { isNearMiss } from '../challenges/answers.js';
 import { audit } from '../core/audit.js';
 import type { OrgContext } from '../core/context.js';
@@ -12,6 +12,8 @@ import {
   challengeAnswers,
   challengeRequirements,
   challenges,
+  invitations,
+  memberships,
   participants,
   solves,
   submissions,
@@ -23,6 +25,8 @@ const minute = 60_000;
 /** Tramos posibles del gráfico, en minutos: se usa el menor que deje como máximo 14 columnas. */
 const steps = [5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880, 10_080];
 const maxColumns = 14;
+
+const helperRoles = ['author', 'admin'] as const;
 
 @Injectable()
 export class OverviewService {
@@ -48,6 +52,16 @@ export class OverviewService {
           challenges,
           and(eq(challenges.eventId, eventId), eq(challenges.state, 'visible')),
         ),
+        helpers:
+          (await tx.$count(memberships, inArray(memberships.role, helperRoles))) +
+          (await tx.$count(
+            invitations,
+            and(
+              inArray(invitations.role, helperRoles),
+              gt(invitations.expiresAt, sql`now()`),
+              lt(invitations.uses, invitations.maxUses),
+            ),
+          )),
         alerts: await this.alerts(tx, ctx),
         rhythm: await this.rhythm(tx, ctx),
         latest: await listSubmissions(tx, { eventId, result: 'all', search: '' }, 6),

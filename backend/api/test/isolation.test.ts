@@ -7,7 +7,7 @@ let theirs: TestOrganization;
 afterAll(() => api.close());
 
 /** Identificadores reales de la otra organización: la base no debe encontrarlos desde esta. */
-const foreign = { challenge: '', hint: '', file: '', team: '', person: '', announcement: '', event: '' };
+const foreign: Record<string, string> = {};
 
 beforeAll(async () => {
   api = await startApi();
@@ -21,6 +21,9 @@ beforeAll(async () => {
   foreign.file = ok(
     await theirs.owner.post(theirs.path(`/admin/challenges/${foreign.challenge}/files`), form),
   ).id;
+  const page = new FormData();
+  page.set('file', new Blob(['<p>ajena</p>']), 'ajena.html');
+  foreign.site = ok(await theirs.owner.post(theirs.path('/admin/sites'), page)).id;
   foreign.hint = ok(await theirs.owner.get(theirs.path(`/challenges/${foreign.challenge}`))).hints[0].id;
   await theirs.join('Persona ajena');
   foreign.team = ok(await theirs.owner.get(theirs.path('/admin/teams')))[0].id;
@@ -39,6 +42,9 @@ describe('una organización con identificadores de otra', () => {
       owner.get(path(`/challenges/${foreign.challenge}/solves`)),
       owner.post(path(`/challenges/${foreign.challenge}/answer`), { answer: 'flag{ok}' }),
       owner.get(path(`/files/${foreign.file}/ajeno.txt`)),
+      owner.post(path(`/challenges/${foreign.challenge}/copy`)),
+      owner.post(path(`/challenges/${foreign.challenge}/copy/reset`)),
+      owner.get(path(`/admin/sites/${foreign.site}/ajena.zip`)),
       owner.get(path(`/admin/challenges/${foreign.challenge}`)),
       owner.put(path(`/admin/challenges/${foreign.challenge}`), newChallenge()),
       owner.delete(path(`/admin/challenges/${foreign.challenge}`)),
@@ -83,13 +89,18 @@ describe('una organización con identificadores de otra', () => {
     }
   });
 
-  it('no puede exigir un reto ajeno ni usarlo como requisito', async () => {
-    const reply = await mine.owner.post(
-      mine.path('/admin/challenges'),
-      newChallenge({ requires: [foreign.challenge] }),
-    );
-    expect(reply.status).toBeGreaterThanOrEqual(400);
-    expect(reply.status).toBeLessThan(500);
+  it('no puede exigir un reto ajeno ni usar una página ajena', async () => {
+    for (const changes of [
+      { requires: [foreign.challenge] },
+      { kind: 'site', siteId: foreign.site },
+      { kind: 'site', siteId: foreign.site, state: 'draft' },
+    ] as const) {
+      const reply = await mine.owner.post(
+        mine.path('/admin/challenges'),
+        newChallenge({ ...changes, requires: [...(changes.requires ?? [])] }),
+      );
+      expect(reply.status).toBe(400);
+    }
   });
 
   it('lo ajeno sigue intacto', async () => {

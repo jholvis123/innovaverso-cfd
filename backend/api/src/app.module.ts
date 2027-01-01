@@ -29,6 +29,8 @@ import { OverviewService } from './reports/overview.service.js';
 import { ReportsController } from './reports/reports.controller.js';
 import { ScoreboardController } from './scoreboard/scoreboard.controller.js';
 import { ScoreboardService } from './scoreboard/scoreboard.service.js';
+import { SitesController } from './sites/sites.controller.js';
+import { SitesService } from './sites/sites.service.js';
 import { AdminTeamsController, TeamsController } from './teams/teams.controller.js';
 import { TeamsService } from './teams/teams.service.js';
 import { WebCopiesService } from './web-copies/web-copies.service.js';
@@ -56,6 +58,7 @@ function coreModule(config: Config): DynamicModule {
     RegistrationController,
     ChallengesController,
     AdminChallengesController,
+    SitesController,
     ScoreboardController,
     TeamsController,
     AdminTeamsController,
@@ -73,6 +76,7 @@ function coreModule(config: Config): DynamicModule {
     TeamsService,
     ChallengesService,
     AdminChallengesService,
+    SitesService,
     WebCopiesService,
     ScoreboardService,
     OverviewService,
