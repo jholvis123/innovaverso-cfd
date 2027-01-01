@@ -24,7 +24,7 @@ export default async function PersonPage({ params }: Props) {
   const { slug, id } = await params;
   const { event } = await requireMember(slug);
   const person = await loadPerson({ slug, id });
-  const { team, facts, solves, points } = person;
+  const { team, facts, solves, otherSolves, points } = person;
   if (event.mode === 'individual' && team) redirect(`/equipos/${team.id}`);
   return (
     <>
@@ -43,13 +43,13 @@ export default async function PersonPage({ params }: Props) {
         <Figures
           items={[
             { label: 'Puntos que aportó', value: formatNumber(points) },
-            { label: 'Resueltos', value: formatNumber(solves.length) },
+            { label: 'Resueltos', value: formatNumber(solves.length + otherSolves) },
           ]}
           className="grid-cols-2 max-sm:w-full"
         />
       </PageHeading>
       <div className={cn('wrap grid items-start gap-6', facts.length > 0 && 'lg:grid-cols-[1fr_360px]')}>
-        <SolvesPanel solves={solves} />
+        <SolvesPanel solves={solves} others={otherSolves} />
         <FactsPanel facts={facts} />
       </div>
     </>

@@ -8,6 +8,7 @@ import { useOrg } from '@/components/org-context';
 import { Button } from '@/components/ui/button';
 import { CopyButton } from '@/components/ui/copy-button';
 import { Table, Th } from '@/components/ui/table';
+import { downloadCsv } from '@/lib/csv';
 
 /** Usuarios y contraseñas recién creados. La plataforma no los guarda: aquí se ven por única vez. */
 export function CredentialsList({ people }: { people: Credentials[] }) {
@@ -49,8 +50,8 @@ function OnePerson({ person }: { person: Credentials }) {
 function ManyPeople({ people }: { people: Credentials[] }) {
   const { slug, event } = useOrg();
   const withTeams = event.mode === 'teams' && people.some((person) => person.team);
-  const download = () => {
-    const rows = [
+  const download = () =>
+    downloadCsv(`contrasenas-${slug}.csv`, [
       ['Nombre', 'Usuario', 'Contraseña', ...(withTeams ? ['Equipo'] : [])],
       ...people.map(({ name, username, password, team }) => [
         name,
@@ -58,14 +59,7 @@ function ManyPeople({ people }: { people: Credentials[] }) {
         password,
         ...(withTeams ? [team ?? ''] : []),
       ]),
-    ];
-    const url = URL.createObjectURL(new Blob([toCsv(rows)], { type: 'text/csv;charset=utf-8' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `contrasenas-${slug}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
-  };
+    ]);
   return (
     <>
       <div className="mb-4 flex flex-wrap gap-2.5">
@@ -132,14 +126,4 @@ function PrintedCards({ people }: { people: Credentials[] }) {
     </div>,
     document.body,
   );
-}
-
-/** Con `;` y la marca de UTF-8, una hoja de cálculo en español lo abre bien con doble clic. */
-function toCsv(rows: string[][]): string {
-  const cell = (text: string) => {
-    // Un nombre que empieza como una fórmula se abre como texto.
-    const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
-    return /[;"\n\r]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
-  };
-  return `\uFEFF${rows.map((row) => row.map(cell).join(';')).join('\r\n')}\r\n`;
 }

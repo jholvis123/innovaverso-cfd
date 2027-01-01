@@ -8,7 +8,7 @@ import {
 import type { Metadata } from 'next';
 import { AdminHeading } from '@/components/admin/admin-heading';
 import { AutoSelect } from '@/components/admin/auto-select';
-import { SubmissionTable } from '@/components/admin/submission-table';
+import { SubmissionReview } from '@/components/admin/submission-review';
 import { ButtonLink } from '@/components/ui/button';
 import { Empty } from '@/components/ui/notice';
 import { Pager } from '@/components/ui/pager';
@@ -18,7 +18,12 @@ import { fetchApi, fetchOrNotFound, requireMember } from '@/lib/server-api';
 
 export const metadata: Metadata = { title: 'Envíos' };
 
-const results = { correctas: 'correct', incorrectas: 'incorrect' } as const;
+const results = {
+  correctas: 'correct',
+  parciales: 'partial',
+  incorrectas: 'incorrect',
+  anuladas: 'annulled',
+} as const;
 
 export default async function SubmissionsPage(props: {
   params: Promise<{ slug: string }>;
@@ -65,7 +70,9 @@ export default async function SubmissionsPage(props: {
           options={[
             ['', 'Todos'],
             ['correctas', 'Correctas'],
+            ['parciales', 'Correctas, faltan otras'],
             ['incorrectas', 'Incorrectas'],
+            ['anuladas', 'Anuladas'],
           ]}
         />
         <AutoSelect
@@ -99,7 +106,7 @@ export default async function SubmissionsPage(props: {
           {filtered ? 'Ningún envío coincide con esos filtros.' : 'Todavía nadie envió una respuesta.'}
         </Empty>
       ) : (
-        <SubmissionTable rows={items} />
+        <SubmissionReview rows={items} />
       )}
       <Pager
         page={page}

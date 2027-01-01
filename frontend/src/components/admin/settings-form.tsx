@@ -2,13 +2,17 @@
 
 import {
   type AdminEvent,
+  type ChallengeModule,
   type EventMode,
   type EventSettingsInput,
   eventModeLabels,
   eventSettingsSchema,
   formErrors,
+  RATING_MODES,
+  type RatingMode,
   REGISTRATIONS,
   type Registration,
+  ratingModeLabels,
   registrationDescriptions,
   registrationLabels,
 } from '@innovaverso/contracts';
@@ -53,6 +57,11 @@ interface Values {
   freezes: boolean;
   freezeAt: string;
   answerPrefix: string;
+  showSubmissions: boolean;
+  /** Al gastar los intentos, se recuperan después de una espera. */
+  retries: boolean;
+  retryMinutes: string;
+  ratings: RatingMode;
 }
 
 const hour = 3_600_000;
@@ -79,6 +88,10 @@ function toValues(event: AdminEvent, timeZone: string): Values {
     freezes: event.freezeAt !== null,
     freezeAt: toLocalInput(event.freezeAt ?? suggested, timeZone),
     answerPrefix: event.answerPrefix,
+    showSubmissions: event.showSubmissions,
+    retries: event.retryMinutes !== null,
+    retryMinutes: String(event.retryMinutes ?? 10),
+    ratings: event.ratings,
   };
 }
 
@@ -88,7 +101,7 @@ const seats = (text: string) => (text.trim() ? toNumber(text) : null);
 const isSelfService = (registration: Registration) => registration === 'open' || registration === 'code';
 
 function toInput(values: Values, timeZone: string): EventSettingsInput {
-  const { freezes, freezeAt, divisions, startsAt, endsAt, ...rest } = values;
+  const { freezes, freezeAt, retries, retryMinutes, divisions, startsAt, endsAt, ...rest } = values;
   const byTeams = rest.mode === 'teams';
   return {
     ...rest,
@@ -99,6 +112,7 @@ function toInput(values: Values, timeZone: string): EventSettingsInput {
     maxTeamSize: byTeams ? toNumber(rest.maxTeamSize) : 1,
     maxTeams: byTeams ? seats(rest.maxTeams) : null,
     freezeAt: freezes ? fromLocalInput(freezeAt, timeZone) : null,
+    retryMinutes: retries ? toNumber(retryMinutes) : null,
     divisions: divisions.map(({ id, name }) => ({ ...(id && { id }), name })),
   };
 }
@@ -111,7 +125,12 @@ function domainError(errors: Record<string, string>, text: string): string | und
   return wrong ? `«${wrong}» no vale. ${errors[name]}` : errors[name];
 }
 
-export function SettingsForm({ event, isModeLocked }: { event: AdminEvent; isModeLocked: boolean }) {
+export function SettingsForm(props: {
+  event: AdminEvent;
+  modules: ChallengeModule[];
+  isModeLocked: boolean;
+}) {
+  const { event, modules, isModeLocked } = props;
   const { timeZone } = useOrg();
   const path = useOrgPath();
   const router = useRouter();
@@ -189,19 +208,9 @@ export function SettingsForm({ event, isModeLocked }: { event: AdminEvent; isMod
             <p className="-mt-3 text-muted text-note">
               Hora de {zoneName(timeZone)}. La zona se cambia en Marca.
             </p>
-            <Field
-              label="Inicio de las respuestas"
-              hint={`Las respuestas se escriben así: ${values.answerPrefix || 'flag'}{...}. Cambiarlo no modifica las que ya escribiste en los retos.`}
-              error={errors.answerPrefix}
-            >
-              <Input
-                value={values.answerPrefix}
-                onChange={(input) => update({ answerPrefix: input.target.value })}
-                autoCapitalize="none"
-                spellCheck={false}
-                className="max-w-60 font-mono"
-              />
-            </Field>
+          </Section>
+          <Section title="Retos">
+            <ChallengeRules {...section} />
           </Section>
           <Section title="Marcador">
             <Scoreboard
@@ -253,7 +262,7 @@ export function SettingsForm({ event, isModeLocked }: { event: AdminEvent; isMod
               checked={values.nameChanges}
               onChange={(nameChanges) => update({ nameChanges })}
             />
-            <Divisions {...section} />
+            <Divisions {...section} modules={modules} />
           </Section>
         </div>
       </div>
@@ -305,6 +314,62 @@ interface SectionProps {
   values: Values;
   update: (changes: Partial<Values>) => void;
   errors: Record<string, string>;
+}
+
+/** Lo que vale para todos los retos del evento. */
+function ChallengeRules({ values, update, errors }: SectionProps) {
+  const team = values.mode === 'teams' ? 'Cada equipo' : 'Cada persona';
+  return (
+    <>
+      <Field
+        label="Inicio de las respuestas"
+        hint={`Las respuestas se escriben así: ${values.answerPrefix || 'flag'}{...}. Cambiarlo no modifica las que ya escribiste en los retos.`}
+        error={errors.answerPrefix}
+      >
+        <Input
+          value={values.answerPrefix}
+          onChange={(input) => update({ answerPrefix: input.target.value })}
+          autoCapitalize="none"
+          spellCheck={false}
+          className="max-w-60 font-mono"
+        />
+      </Field>
+      <Option
+        label="Pueden ver las respuestas que ya enviaron"
+        hint={`${team} ve solo las suyas, en cada reto. Ayuda a no repetir un fallo.`}
+        checked={values.showSubmissions}
+        onChange={(showSubmissions) => update({ showSubmissions })}
+      />
+      <div>
+        <Option
+          label="Los intentos gastados se recuperan"
+          hint="Para los retos con un límite de intentos. Si no, al gastarlos el reto queda cerrado."
+          checked={values.retries}
+          onChange={(retries) => update({ retries })}
+        />
+        {values.retries && (
+          <Field label="Minutos de espera" className="mt-3 pl-7.5" error={errors.retryMinutes}>
+            <Input
+              type="number"
+              inputMode="numeric"
+              min={1}
+              value={values.retryMinutes}
+              onChange={(input) => update({ retryMinutes: input.target.value })}
+              className="max-w-40"
+            />
+          </Field>
+        )}
+      </div>
+      <Choices
+        legend="Opiniones sobre los retos"
+        stacked
+        value={values.ratings}
+        onChange={(ratings) => update({ ratings })}
+        options={RATING_MODES.map((value) => ({ value, label: ratingModeLabels[value] }))}
+        hint="Quien resuelve un reto puede decir si le gustó y por qué. Los comentarios solo los lee la organización."
+      />
+    </>
+  );
 }
 
 /** Topes de quien se inscribe por su cuenta. */
@@ -419,9 +484,14 @@ function JoinCode({ event }: { event: AdminEvent }) {
   );
 }
 
-function Divisions({ values, update, errors }: SectionProps) {
+function Divisions({ values, update, errors, modules }: SectionProps & { modules: ChallengeModule[] }) {
   const { divisions } = values;
   const list = useRef<HTMLFieldSetElement>(null);
+  // Módulos que solo veían divisiones que se están quitando: al guardar, no los vería nadie.
+  const orphans = modules.filter(
+    ({ divisionIds }) =>
+      divisionIds?.length && !divisions.some((division) => division.id && divisionIds.includes(division.id)),
+  );
   const add = () => {
     update({ divisions: [...divisions, { key: crypto.randomUUID(), name: '' }] });
     // El campo nuevo existe después de dibujar.
@@ -463,6 +533,13 @@ function Divisions({ values, update, errors }: SectionProps) {
         ))}
       </div>
       <FieldError>{errors.divisions}</FieldError>
+      {orphans.length > 0 && (
+        <Notice tone="bad" className="mt-3">
+          Al guardar, nadie verá {orphans.length === 1 ? 'el módulo' : 'los módulos'}{' '}
+          {new Intl.ListFormat('es').format(orphans.map(({ name }) => `«${name}»`))}: solo{' '}
+          {orphans.length === 1 ? 'lo veían' : 'los veían'} divisiones que estás quitando.
+        </Notice>
+      )}
       {divisions.length < 40 && (
         <Button size="sm" className={divisions.length > 0 ? 'mt-3' : undefined} onClick={add}>
           Añadir una división

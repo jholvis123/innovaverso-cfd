@@ -1,123 +1,68 @@
 'use client';
 
 import {
-  availableColumns,
   type Credentials,
   formatNumber,
   formErrors,
   guessColumns,
-  type ListColumn,
-  type ListContext,
   type ListedPerson,
-  type ListShape,
   listPeople,
   newPeopleSchema,
+  type PeopleListContext,
+  type PersonColumn,
+  personColumns,
   plural,
 } from '@innovaverso/contracts';
-import { FileSpreadsheet } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useOrg, useOrgPath } from '@/components/org-context';
 import { Button } from '@/components/ui/button';
 import { Details } from '@/components/ui/details';
-import { Checkbox, Field, Input, Select, Textarea } from '@/components/ui/field';
-import { FilePicker } from '@/components/ui/file-picker';
+import { Checkbox } from '@/components/ui/field';
 import { Notice } from '@/components/ui/notice';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { Table } from '@/components/ui/table';
 import { ApiError, api } from '@/lib/api';
-import { toNumber } from '@/lib/number';
 import { useSubmit } from '@/lib/use-submit';
 import { FormError } from './form-error';
-
-const previewRows = 8;
-const maxProblems = 12;
+import { ListProblems, ListReview, ListSource, type LoadedList, lowerFirst, rowProblems } from './list-steps';
 
 /** Crea cuentas con una hoja de Excel, un CSV o celdas pegadas. Antes de crearlas muestra qué se entendió. */
 export function PeopleImport(props: { teams: string[]; onCreated: (people: Credentials[]) => void }) {
   const { teams, onCreated } = props;
   const { event, fields } = useOrg();
-  const path = useOrgPath();
-  const context: ListContext = useMemo(
+  const context: PeopleListContext = useMemo(
     () => ({ mode: event.mode, divisions: event.divisions, fields: fields.person }),
     [event, fields],
   );
-  const [pasted, setPasted] = useState('');
-  const [list, setList] = useState<{ name: string; rows: string[][]; shape: ListShape } | null>(null);
-
-  const read = useSubmit(async (file: File, name: string) => {
-    const form = new FormData();
-    form.set('file', file);
-    const { rows } = await api.post<{ rows: string[][] }>(`${path}/admin/lists`, form);
-    setList({ name, rows, shape: guessColumns(rows, context) });
-  });
-
+  const [list, setList] = useState<LoadedList<PersonColumn> | null>(null);
+  const options = personColumns(context);
   if (list)
-    return (
-      <Review
-        list={list}
-        context={context}
-        teams={teams}
-        onShape={(shape) => setList({ ...list, shape })}
-        onBack={() => setList(null)}
-        onCreated={onCreated}
-      />
-    );
+    return <Review list={list} context={context} teams={teams} onList={setList} onCreated={onCreated} />;
   return (
-    <Panel className="max-w-180">
-      <PanelTitle>Elige tu lista</PanelTitle>
-      <p className="mt-1.5 mb-4 text-muted">
-        Una fila por persona. Basta con una columna de nombres; también puede llevar{' '}
-        {availableColumns(context)
-          .filter(({ value }) => !['ignore', 'name'].includes(value))
-          .map(({ label }) => label.toLowerCase())
-          .join(', ')}
-        . En el siguiente paso eliges qué es cada columna.
-      </p>
-      <FilePicker
-        icon={<FileSpreadsheet aria-hidden className="size-5" />}
-        accept=".xlsx,.csv,.txt,.tsv"
-        hint="Excel (.xlsx) o CSV, hasta 5 MB. El archivo no se guarda."
-        disabled={read.pending}
-        onPick={(file) => read.run(file, file.name)}
-      >
-        {read.pending ? 'Leyendo la lista…' : 'Elegir un archivo'}
-      </FilePicker>
-      <Field
-        label="O pega las celdas aquí"
-        hint="Cópialas en tu hoja de cálculo, con sus títulos si los tiene."
-        className="mt-5"
-      >
-        <Textarea
-          rows={6}
-          value={pasted}
-          onChange={(input) => setPasted(input.target.value)}
-          className="font-mono text-note"
-          spellCheck={false}
-        />
-      </Field>
-      <div className="mt-4 flex flex-col items-start gap-4">
-        <FormError error={read.error} />
-        <Button
-          disabled={!pasted.trim()}
-          pending={read.pending}
-          onClick={() => read.run(new File([pasted], 'lista.txt', { type: 'text/plain' }), 'Celdas pegadas')}
-        >
-          Usar lo que pegué
-        </Button>
-      </div>
-    </Panel>
+    <ListSource
+      intro={
+        <>
+          Una fila por persona. Basta con una columna de nombres; también puede llevar{' '}
+          {options
+            .filter(({ value }) => value !== 'name')
+            .map(({ label }) => label.toLowerCase())
+            .join(', ')}
+          . En el siguiente paso eliges qué es cada columna.
+        </>
+      }
+      onRead={(name, rows) => setList({ name, rows, shape: guessColumns(rows, options) })}
+    />
   );
 }
 
 function Review(props: {
-  list: { name: string; rows: string[][]; shape: ListShape };
-  context: ListContext;
+  list: LoadedList<PersonColumn>;
+  context: PeopleListContext;
   teams: string[];
-  onShape: (shape: ListShape) => void;
-  onBack: () => void;
+  onList: (list: LoadedList<PersonColumn> | null) => void;
   onCreated: (people: Credentials[]) => void;
 }) {
-  const { list, context, teams, onShape, onBack, onCreated } = props;
+  const { list, context, teams, onList, onCreated } = props;
   const { rows, shape } = list;
   const path = useOrgPath();
   const [skip, setSkip] = useState(false);
@@ -136,49 +81,24 @@ function Review(props: {
       throw failure;
     }
   });
-  const change = (next: Partial<ListShape>) => {
-    create.clear();
-    setFailed([]);
-    onShape({ ...shape, ...next });
-  };
   const hasName = shape.columns.includes('name') || shape.columns.includes('surname');
   const tooMany = ready.length > 500;
   const newTeams = countNewTeams(ready, teams);
-  const problems = [...wrong.map(({ row, problems }) => `Fila ${row}: ${problems.join('. ')}.`), ...failed];
+  const problems = [...rowProblems(people), ...failed];
   return (
     <div className="flex flex-col gap-5">
-      <Panel>
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0">
-            <PanelTitle>Revisa la lista</PanelTitle>
-            <p className="mt-1 text-muted wrap-anywhere">
-              {list.name}, {plural(rows.length, 'fila', 'filas')}. Di qué es cada columna.
-            </p>
-          </div>
-          <Button size="sm" onClick={onBack} disabled={create.pending}>
-            Elegir otra lista
-          </Button>
-        </div>
-        <Columns rows={rows} shape={shape} context={context} onChange={(columns) => change({ columns })} />
-        <Field
-          label="Primera fila con una persona"
-          hint="Lo que esté antes, como los títulos, no se usa."
-          className="mt-5 max-w-80"
-        >
-          <Input
-            type="number"
-            inputMode="numeric"
-            min={1}
-            max={rows.length}
-            value={shape.firstRow + 1}
-            onChange={(input) => {
-              const row = toNumber(input.target.value);
-              if (row >= 1 && row <= rows.length) change({ firstRow: Math.floor(row) - 1 });
-            }}
-            className="max-w-30"
-          />
-        </Field>
-      </Panel>
+      <ListReview
+        list={list}
+        options={personColumns(context)}
+        firstRowLabel="Primera fila con una persona"
+        disabled={create.pending}
+        onShape={(next) => {
+          create.clear();
+          setFailed([]);
+          onList({ ...list, shape: next });
+        }}
+        onBack={() => onList(null)}
+      />
       <Panel className="flex flex-col gap-4">
         <PanelTitle>
           {ready.length === 0
@@ -200,23 +120,14 @@ function Review(props: {
           </p>
         )}
         {hasName && problems.length > 0 && (
-          <Notice tone="bad">
-            <p>
-              {wrong.length > 0
+          <ListProblems
+            intro={
+              wrong.length > 0
                 ? `${plural(wrong.length, 'fila tiene', 'filas tienen')} algo por corregir:`
-                : 'No se creó ninguna cuenta:'}
-            </p>
-            <ul className="mt-1.5 list-disc pl-5 font-normal">
-              {problems.slice(0, maxProblems).map((text) => (
-                <li key={text}>{text}</li>
-              ))}
-            </ul>
-            {problems.length > maxProblems && (
-              <p className="mt-1.5 font-normal">
-                Y {plural(problems.length - maxProblems, 'fila más', 'filas más')}.
-              </p>
-            )}
-          </Notice>
+                : 'No se creó ninguna cuenta:'
+            }
+            problems={problems}
+          />
         )}
         {hasName && wrong.length > 0 && ready.length > 0 && (
           <Checkbox checked={skip} onChange={(input) => setSkip(input.target.checked)}>
@@ -251,75 +162,7 @@ function Review(props: {
   );
 }
 
-/** Las primeras filas tal como llegaron, con un selector sobre cada columna. */
-function Columns(props: {
-  rows: string[][];
-  shape: ListShape;
-  context: ListContext;
-  onChange: (columns: ListColumn[]) => void;
-}) {
-  const { rows, shape, context, onChange } = props;
-  const options = availableColumns(context);
-  const from = Math.max(0, shape.firstRow - 1);
-  const choose = (index: number, column: ListColumn) =>
-    onChange(
-      // Un dato sale de una sola columna: la que lo tenía lo suelta.
-      shape.columns.map((old, position) =>
-        position === index ? column : old === column && column !== 'ignore' ? 'ignore' : old,
-      ),
-    );
-  return (
-    <div className="mt-4">
-      <Table
-        caption="Primeras filas de la lista"
-        head={
-          <>
-            <th scope="col" className="w-14 text-muted text-sm">
-              Fila
-            </th>
-            {shape.columns.map((column, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: una columna es su posición
-              <th key={index} scope="col" className="min-w-42">
-                <Select
-                  aria-label={`Qué es la columna ${index + 1}`}
-                  value={column}
-                  onChange={(input) => choose(index, input.target.value as ListColumn)}
-                  className="h-11 font-semibold"
-                >
-                  {options.map(({ value, label }) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </Select>
-              </th>
-            ))}
-          </>
-        }
-      >
-        {rows.slice(from, from + previewRows).map((cells, offset) => {
-          const index = from + offset;
-          return (
-            <tr key={index} className={index < shape.firstRow ? 'text-muted line-through' : undefined}>
-              <td className="text-muted">{index + 1}</td>
-              {shape.columns.map((column, position) => (
-                <td
-                  // biome-ignore lint/suspicious/noArrayIndexKey: una columna es su posición
-                  key={position}
-                  className={column === 'ignore' ? 'text-muted' : 'font-semibold'}
-                >
-                  <span className="line-clamp-2 wrap-anywhere">{cells[position]}</span>
-                </td>
-              ))}
-            </tr>
-          );
-        })}
-      </Table>
-    </div>
-  );
-}
-
-function Result({ people, context }: { people: ListedPerson[]; context: ListContext }) {
+function Result({ people, context }: { people: ListedPerson[]; context: PeopleListContext }) {
   const used = {
     username: people.some(({ person }) => person.username),
     team: people.some(({ person }) => person.team),
@@ -386,7 +229,6 @@ const labels: Record<string, string> = {
   password: 'Contraseña',
   team: 'Equipo',
 };
-const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
 /** Errores de la API con el número de fila de la hoja, que no es el mismo que el de la lista enviada. */
 const byRow = (error: ApiError, sent: ListedPerson[]): string[] =>

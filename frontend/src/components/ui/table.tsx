@@ -24,6 +24,8 @@ export function Table(props: {
         className={cn(
           'tnum w-full border-separate border-spacing-0 text-left',
           '[&_:is(td,th)]:border-line [&_:is(td,th)]:border-b [&_:is(td,th)]:px-4 [&_:is(td,th)]:py-2 [&_tbody_tr:last-child>*]:border-b-0',
+          // Las filas elegidas se distinguen también por el fondo.
+          '[&_tbody_tr:has(input:checked)>*]:bg-soft',
           bare && '[&_:is(td,th):first-child]:pl-0 [&_:is(td,th):last-child]:pr-0',
           className,
         )}

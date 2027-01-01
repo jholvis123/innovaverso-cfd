@@ -1,6 +1,6 @@
 'use client';
 
-import { type Fact, formatNumber, type TeamDetail, type TeamSolve } from '@innovaverso/contracts';
+import { type Fact, formatNumber, plural, type TeamDetail, type TeamSolve } from '@innovaverso/contracts';
 import { Crown } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
@@ -23,7 +23,7 @@ export function TeamProfile(props: {
   const categories = countByCategory(team.solves);
   return (
     <div className="wrap grid items-start gap-6 lg:grid-cols-[1fr_360px]">
-      <SolvesPanel solves={team.solves} withPerson={inTeams} />
+      <SolvesPanel solves={team.solves} others={team.otherSolves} withPerson={inTeams} />
       <div className="flex min-w-0 flex-col gap-6">
         {children}
         {inTeams && (
@@ -108,13 +108,19 @@ export function FactsPanel({ facts }: { facts: Fact[] }) {
 
 type Solve = Omit<TeamSolve, 'by'> & { by?: string };
 
-export function SolvesPanel({ solves, withPerson }: { solves: Solve[]; withPerson?: boolean }) {
+export function SolvesPanel(props: {
+  solves: Solve[];
+  /** Cuántos más resolvió, de módulos que no puede ver quien mira. */
+  others: number;
+  withPerson?: boolean;
+}) {
+  const { solves, others, withPerson } = props;
   const now = useNow(useOrg().now, 30_000);
   return (
     <Panel>
       <PanelTitle>Retos resueltos</PanelTitle>
       {solves.length === 0 ? (
-        <p className="mt-3 text-muted">Todavía ninguno.</p>
+        others === 0 && <p className="mt-3 text-muted">Todavía ninguno.</p>
       ) : (
         <Table
           bare
@@ -151,6 +157,12 @@ export function SolvesPanel({ solves, withPerson }: { solves: Solve[]; withPerso
             </tr>
           ))}
         </Table>
+      )}
+      {others > 0 && (
+        <p className="mt-3 text-muted">
+          {solves.length > 0 && 'Y '}
+          {plural(others, 'reto', 'retos')} {solves.length > 0 && 'más '}de módulos que no ves.
+        </p>
       )}
     </Panel>
   );

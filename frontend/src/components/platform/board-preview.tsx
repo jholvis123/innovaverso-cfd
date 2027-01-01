@@ -105,6 +105,9 @@ function previewOrg(brand: PreviewBrand, now: string): OrgProfile {
       endsAt: new Date(time + 5.7 * hour).toISOString(),
       freezeAt: null,
       phase: 'running',
+      showSubmissions: false,
+      retryMinutes: null,
+      ratings: 'off',
       answerPrefix: 'flag',
       publicScoreboard: false,
       divisions: [],
@@ -129,11 +132,19 @@ function previewBoard(items: PackItem[]): BoardView {
   const challenges = items.map((challenge, index) => ({
     ...challenge,
     id: challenge.name,
+    moduleId: null,
+    tags: [],
     // Uno de cada dos o tres: así todas las constelaciones tienen estrellas encendidas y apagadas.
     solved: [0, 1, 5, 6, 8, 13].slice(0, solvedInPreview).includes(index),
     solveCount: Math.max(1, 14 - index),
     locked: false,
   }));
   const points = challenges.reduce((sum, card) => sum + (card.solved ? card.points : 0), 0);
-  return { challenges, team: items.length > 0 ? { points, position: 3, totalTeams: 24 } : null };
+  return {
+    challenges,
+    modules: [],
+    ordered: false,
+    nextAt: null,
+    team: items.length > 0 ? { points, position: 3, totalTeams: 24 } : null,
+  };
 }

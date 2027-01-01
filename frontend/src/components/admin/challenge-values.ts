@@ -8,11 +8,14 @@ import {
   findWebTemplate,
   opensCopy,
   type Scoring,
+  type SolutionTime,
+  type SolveRule,
   type UploadedSite,
   type WebTemplateId,
   webTemplates,
 } from '@innovaverso/contracts';
 import { toNumber } from '@/lib/number';
+import { fromLocalInput, toLocalInput } from '@/lib/time';
 
 /** Un reto tal como se escribe en el formulario: los números son texto hasta que se guarda. */
 export interface ChallengeValues {
@@ -24,7 +27,6 @@ export interface ChallengeValues {
   points: string;
   minPoints: string;
   decay: string;
-  maxAttempts: string;
   /** Decide cuáles de los datos que siguen se usan. */
   kind: ChallengeKind;
   site: UploadedSite | null;
@@ -33,8 +35,31 @@ export interface ChallengeValues {
   siteName: string;
   intro: string;
   answers: (AnswerRule & { key: number })[];
-  hints: { key: number; id?: string; content: string; cost: string }[];
+  solveRule: SolveRule;
+  /** Vacío: sin límite. */
+  maxAttempts: string;
+  hints: HintValues[];
+  hintsInOrder: boolean;
+  /** Vacío: sin módulo. */
+  moduleId: string;
+  /** En la hora de la organización. Vacío: en cuanto se publica. */
+  publishAt: string;
   requires: string[];
+  /** Vacío: ninguno. */
+  nextId: string;
+  solution: string;
+  solutionTime: SolutionTime;
+  /** Separadas por comas, igual que los temas. */
+  tags: string;
+  topics: string;
+  credit: string;
+}
+export interface HintValues {
+  key: number;
+  id?: string;
+  title: string;
+  content: string;
+  cost: string;
 }
 export type ChangeChallenge = (changes: Partial<ChallengeValues>) => void;
 
@@ -44,9 +69,12 @@ const newKey = () => {
   return lastKey;
 };
 export const newAnswer = () => ({ key: newKey(), kind: 'exact' as const, value: '', tolerant: true });
-export const newHint = () => ({ key: newKey(), content: '', cost: '10' });
+export const newHint = (): HintValues => ({ key: newKey(), title: '', content: '', cost: '10' });
 
-export function toValues(challenge: AdminChallenge | null): ChallengeValues {
+/** «redes, linux» → las palabras, sin las vacías. */
+export const wordsOf = (text: string): string[] => text.split(/[,;\n]/).flatMap((word) => word.trim() || []);
+
+export function toValues(challenge: AdminChallenge | null, timeZone: string): ChallengeValues {
   if (!challenge)
     return {
       name: '',
@@ -57,7 +85,6 @@ export function toValues(challenge: AdminChallenge | null): ChallengeValues {
       points: '100',
       minPoints: '50',
       decay: '10',
-      maxAttempts: '',
       kind: 'question',
       site: null,
       connectionInfo: '',
@@ -65,8 +92,19 @@ export function toValues(challenge: AdminChallenge | null): ChallengeValues {
       siteName: '',
       intro: '',
       answers: [newAnswer()],
+      solveRule: 'any',
+      maxAttempts: '',
       hints: [],
+      hintsInOrder: false,
+      moduleId: '',
+      publishAt: '',
       requires: [],
+      nextId: '',
+      solution: '',
+      solutionTime: 'never',
+      tags: '',
+      topics: '',
+      credit: '',
     };
   const { templateConfig, answers, hints } = challenge;
   return {
@@ -78,7 +116,6 @@ export function toValues(challenge: AdminChallenge | null): ChallengeValues {
     points: String(challenge.points),
     minPoints: String(challenge.minPoints),
     decay: String(challenge.decay),
-    maxAttempts: challenge.maxAttempts === null ? '' : String(challenge.maxAttempts),
     kind: challenge.kind,
     site: challenge.site,
     connectionInfo: challenge.connectionInfo,
@@ -86,8 +123,19 @@ export function toValues(challenge: AdminChallenge | null): ChallengeValues {
     siteName: templateConfig?.siteName ?? '',
     intro: templateConfig?.intro ?? '',
     answers: answers.length > 0 ? answers.map((answer) => ({ ...answer, key: newKey() })) : [newAnswer()],
-    hints: hints.map(({ id, content, cost }) => ({ key: newKey(), id, content, cost: String(cost) })),
+    solveRule: challenge.solveRule,
+    maxAttempts: challenge.maxAttempts === null ? '' : String(challenge.maxAttempts),
+    hints: hints.map(({ cost, ...hint }) => ({ ...hint, key: newKey(), cost: String(cost) })),
+    hintsInOrder: challenge.hintsInOrder,
+    moduleId: challenge.moduleId ?? '',
+    publishAt: challenge.publishAt ? toLocalInput(challenge.publishAt, timeZone) : '',
     requires: challenge.requires,
+    nextId: challenge.nextId ?? '',
+    solution: challenge.solution,
+    solutionTime: challenge.solutionTime,
+    tags: challenge.tags.join(', '),
+    topics: challenge.topics.join(', '),
+    credit: challenge.credit,
   };
 }
 
@@ -95,7 +143,7 @@ export function toValues(challenge: AdminChallenge | null): ChallengeValues {
 export const answerInCopy = ({ kind, site }: ChallengeValues): boolean =>
   kind === 'template' || (kind === 'site' && Boolean(site?.personal));
 
-export function toInput(values: ChallengeValues, state: ChallengeState): ChallengeInput {
+export function toInput(values: ChallengeValues, state: ChallengeState, timeZone: string): ChallengeInput {
   const { kind, scoring } = values;
   const points = toNumber(values.points);
   const decreasing = scoring === 'decreasing';
@@ -121,12 +169,23 @@ export function toInput(values: ChallengeValues, state: ChallengeState): Challen
     answers: answerInCopy(values)
       ? []
       : answers.map(({ kind, value, tolerant }) => ({ kind, value, tolerant })),
-    hints: values.hints.map(({ id, content, cost }) => ({
+    solveRule: values.solveRule,
+    hints: values.hints.map(({ id, title, content, cost }) => ({
       ...(id && { id }),
+      title,
       content,
       cost: toNumber(cost),
     })),
+    hintsInOrder: values.hintsInOrder,
     requires: values.requires,
+    moduleId: values.moduleId || null,
+    publishAt: values.publishAt ? fromLocalInput(values.publishAt, timeZone) : null,
+    nextId: values.nextId || null,
+    solution: values.solution,
+    solutionTime: values.solutionTime,
+    tags: wordsOf(values.tags),
+    topics: wordsOf(values.topics),
+    credit: values.credit,
   };
 }
 

@@ -4,6 +4,7 @@ import {
   type AdminChallenge,
   type ChallengeFile,
   type ChallengeInput,
+  type ChallengeModule,
   type ChallengeState,
   challengeInputSchema,
   challengeStateLabels,
@@ -12,17 +13,22 @@ import {
 } from '@innovaverso/contracts';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useRef, useState } from 'react';
-import { useOrgPath } from '@/components/org-context';
+import { useOrg, useOrgPath } from '@/components/org-context';
 import { Button } from '@/components/ui/button';
 import { ConfirmButton } from '@/components/ui/dialog';
 import { useToast } from '@/components/ui/toast';
 import { ApiError, api } from '@/lib/api';
+import { formatMoment } from '@/lib/time';
 import { useDraft, useFieldErrors } from '@/lib/use-draft';
+import { useNow } from '@/lib/use-now';
 import { useSubmit } from '@/lib/use-submit';
 import { ActionBar } from './action-bar';
 import { AdminHeading } from './admin-heading';
-import { ChallengeForm, type OtherChallenge } from './challenge-form';
+import { ChallengeForm } from './challenge-form';
+import { ChallengeNotes } from './challenge-notes';
+import type { OtherChallenge } from './challenge-options';
 import { ChallengePreview } from './challenge-preview';
+import { RatingsPanel } from './challenge-ratings';
 import { type ChangeChallenge, toInput, toValues } from './challenge-values';
 
 const doneText: Record<ChallengeState, string> = {
@@ -37,16 +43,22 @@ const uploadTo = (path: string, id: string, file: File) => {
   return api.post<ChallengeFile>(`${path}/admin/challenges/${id}/files`, form);
 };
 
-export function ChallengeEditor(props: { challenge: AdminChallenge | null; others: OtherChallenge[] }) {
-  const { others } = props;
+export function ChallengeEditor(props: {
+  challenge: AdminChallenge | null;
+  others: OtherChallenge[];
+  modules: ChallengeModule[];
+}) {
+  const { others, modules } = props;
+  const { event, timeZone, now: loadedAt } = useOrg();
   const path = useOrgPath();
   const router = useRouter();
   const toast = useToast();
+  const now = useNow(loadedAt, 15_000);
   const [saved, setSaved] = useState(props.challenge);
   const [files, setFiles] = useState(props.challenge?.files ?? []);
   /** Archivos de un reto que todavía no existe: se suben al guardarlo. */
   const [waiting, setWaiting] = useState<File[]>([]);
-  const draft = useDraft(() => toValues(props.challenge), waiting.length > 0);
+  const draft = useDraft(() => toValues(props.challenge, timeZone), waiting.length > 0);
   const { values, unsaved } = draft;
   const form = useRef<HTMLFormElement>(null);
   const [errors, setErrors] = useFieldErrors(form);
@@ -73,7 +85,7 @@ export function ChallengeEditor(props: { challenge: AdminChallenge | null; other
     // Se vuelve a leer: las pistas nuevas ya tienen su identificador.
     const fresh = await api.get<AdminChallenge>(`${path}/admin/challenges/${id}`);
     setSaved(fresh);
-    draft.markSaved(toValues(fresh));
+    draft.markSaved(toValues(fresh, timeZone));
   };
   const save = useSubmit(async (input: ChallengeInput) => {
     try {
@@ -85,7 +97,7 @@ export function ChallengeEditor(props: { challenge: AdminChallenge | null; other
     }
   });
   const submit = async (next: ChallengeState) => {
-    const input = toInput(values, next);
+    const input = toInput(values, next, timeZone);
     const found = formErrors(challengeInputSchema, input);
     save.clear();
     setErrors(found);
@@ -103,6 +115,7 @@ export function ChallengeEditor(props: { challenge: AdminChallenge | null; other
   };
 
   const solves = saved?.solves ?? 0;
+  const scheduled = state === 'visible' && saved?.publishAt && Date.parse(saved.publishAt) > now;
   const problem =
     save.error?.message ??
     (Object.keys(errors).length > 0 ? 'No se guardó: revisa los datos marcados.' : undefined);
@@ -113,7 +126,9 @@ export function ChallengeEditor(props: { challenge: AdminChallenge | null; other
         back={{ href: '/admin/retos', label: 'Retos' }}
         intro={
           saved &&
-          `${challengeStateLabels[state]}${solves > 0 ? `, ${plural(solves, 'acierto', 'aciertos')}` : ''}`
+          `${scheduled ? `Programado: aparece el ${formatMoment(saved.publishAt!, timeZone)}` : challengeStateLabels[state]}${
+            solves > 0 ? `, ${plural(solves, 'acierto', 'aciertos')}` : ''
+          }`
         }
       />
       <div className="grid items-start gap-5 xl:grid-cols-[1.35fr_1fr]">
@@ -133,6 +148,7 @@ export function ChallengeEditor(props: { challenge: AdminChallenge | null; other
             change={change}
             errors={errors}
             others={others}
+            modules={modules}
             isNew={!saved}
             files={files}
             waiting={waiting}
@@ -165,6 +181,14 @@ export function ChallengeEditor(props: { challenge: AdminChallenge | null; other
         </form>
         <ChallengePreview values={values} files={[...files, ...waiting]} solves={solves} />
       </div>
+      {saved && (
+        <div className="mt-5 grid items-start gap-5 xl:grid-cols-2">
+          <ChallengeNotes challengeId={saved.id} initial={saved.notes} />
+          {(event.ratings !== 'off' || saved.ratings.up + saved.ratings.down > 0) && (
+            <RatingsPanel ratings={saved.ratings} />
+          )}
+        </div>
+      )}
       <ActionBar
         error={problem}
         status={unsaved ? 'Tienes cambios sin guardar.' : saved ? 'Todo está guardado.' : ''}

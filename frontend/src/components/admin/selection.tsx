@@ -26,6 +26,8 @@ export function useSelection(visible: readonly string[]) {
   };
 }
 
+export type Selection = ReturnType<typeof useSelection>;
+
 /** Casilla de una fila o, con `some`, la que las elige todas. */
 export function RowCheckbox(props: {
   label: string;

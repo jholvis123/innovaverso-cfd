@@ -15,6 +15,7 @@ import {
 } from '@innovaverso/contracts';
 import { ExternalLink } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
+import { ChallengeLabels, hintTitle } from '@/components/challenges/challenge-labels';
 import { TilePreview } from '@/components/challenges/challenge-tile';
 import { celebrate } from '@/components/effects/celebrate';
 import { useOrg, useOrgPath } from '@/components/org-context';
@@ -27,7 +28,7 @@ import { PanelTitle } from '@/components/ui/panel';
 import { api } from '@/lib/api';
 import { toNumber } from '@/lib/number';
 import { useSubmit } from '@/lib/use-submit';
-import { answerInCopy, type ChallengeValues, toInput } from './challenge-values';
+import { answerInCopy, type ChallengeValues, toInput, wordsOf } from './challenge-values';
 
 /** El reto como lo verán los participantes, y una forma de probar la respuesta antes de publicarlo. */
 export function ChallengePreview(props: {
@@ -78,18 +79,24 @@ export function ChallengePreview(props: {
           </p>
         ))}
         {hints.map((hint, index) => (
-          <p key={hint.key} className="mt-3">
-            <strong className="font-bold">{hints.length === 1 ? 'Pista.' : `Pista ${index + 1}.`}</strong>{' '}
+          <div key={hint.key} className="mt-3">
+            <strong className="font-bold">{hintTitle(hint.title, index, hints.length)}</strong>{' '}
             {toNumber(hint.cost) > 0
               ? `Cuesta ${plural(toNumber(hint.cost), 'punto', 'puntos')}.`
               : 'Gratis.'}
-          </p>
+            {hint.content.trim() && (
+              <Details summary="Ver qué dice" className="text-note">
+                <Markdown>{hint.content}</Markdown>
+              </Details>
+            )}
+          </div>
         ))}
         {values.maxAttempts.trim() && (
           <p className="mt-3 text-muted">
             Quedan {formatNumber(toNumber(values.maxAttempts) || 0)} intentos.
           </p>
         )}
+        <ChallengeLabels tags={wordsOf(values.tags)} credit={values.credit.trim()} className="mt-4" />
       </div>
       <div className="flex flex-col gap-4 border-line border-t pt-5">
         <TestChallenge values={values} />
@@ -101,10 +108,11 @@ export function ChallengePreview(props: {
 /** Prueba lo que hay en el formulario, aunque todavía no esté guardado. */
 function TestChallenge({ values }: { values: ChallengeValues }) {
   const path = useOrgPath();
+  const { timeZone } = useOrg();
   const { kind, site, template } = values;
   if (kind === 'site' && !site)
     return <p className="text-muted">Cuando subas tu página, aquí podrás abrir una copia y probarla.</p>;
-  const { answers } = toInput(values, 'draft');
+  const { answers } = toInput(values, 'draft', timeZone);
   const inCopy = answerInCopy(values);
   return (
     <>
@@ -141,9 +149,10 @@ const Solution = ({ template }: { template: WebTemplateId }) => (
 
 function TestCopy({ values }: { values: ChallengeValues }) {
   const path = useOrgPath();
+  const { timeZone } = useOrg();
   const [url, setUrl] = useState('');
   const open = useSubmit(async () => {
-    const { kind, siteId, template, templateConfig } = toInput(values, 'draft');
+    const { kind, siteId, template, templateConfig } = toInput(values, 'draft', timeZone);
     const content = { kind, siteId, template, templateConfig };
     const copy = await api.post<WebCopy>(`${path}/admin/challenges/test/copy`, content);
     setUrl(copy.url);

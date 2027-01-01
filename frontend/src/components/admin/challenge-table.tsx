@@ -3,6 +3,7 @@
 import {
   type AdminChallengeRow,
   CHALLENGE_STATES,
+  type ChallengeModule,
   type ChallengeState,
   challengeKindLabels,
   challengeStateLabels,
@@ -11,6 +12,7 @@ import {
   normalizeText,
   plural,
 } from '@innovaverso/contracts';
+import { MessageSquareText } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { useLiveData } from '@/components/live/live-provider';
@@ -23,13 +25,16 @@ import { Table, Th } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
+import { formatShort } from '@/lib/time';
+import { useNow } from '@/lib/use-now';
 import { useSubmit } from '@/lib/use-submit';
 import { AdminHeading } from './admin-heading';
+import { ChangeChallenges } from './change-challenges';
 import { Filter } from './filter';
 import { RowCheckbox, SelectionBar, useSelection } from './selection';
 
 const orders = {
-  category: { label: 'Por categoría', compare: () => 0 },
+  original: { label: 'Original', compare: () => 0 },
   name: {
     label: 'Nombre A–Z',
     compare: (a: AdminChallengeRow, b: AdminChallengeRow) =>
@@ -46,22 +51,34 @@ const orders = {
 };
 type Order = keyof typeof orders;
 
-export function ChallengeTable({ initial, teams }: { initial: AdminChallengeRow[]; teams: number }) {
-  const { event } = useOrg();
+/** Con `none`, los que no tienen módulo. */
+const none = 'sin-modulo';
+
+export function ChallengeTable({
+  initial,
+  modules,
+}: {
+  initial: AdminChallengeRow[];
+  modules: ChallengeModule[];
+}) {
+  const { event, now: loadedAt } = useOrg();
   const path = useOrgPath();
+  const now = useNow(loadedAt, 15_000);
   const [challenges, reload] = useLiveData(`${path}/admin/challenges`, initial, ['challenges', 'scoreboard']);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
+  const [moduleId, setModuleId] = useState('');
   const [state, setState] = useState<ChallengeState | ''>('');
-  const [order, setOrder] = useState<Order>('category');
+  const [order, setOrder] = useState<Order>('original');
 
   const text = normalizeText(search.trim());
   const visible = challenges
     .filter(
       (challenge) =>
         (!category || challenge.category === category) &&
+        (!moduleId || (challenge.moduleId ?? none) === moduleId) &&
         (!state || challenge.state === state) &&
-        (!text || normalizeText(`${challenge.name} ${challenge.category}`).includes(text)),
+        (!text || searchText(challenge).includes(text)),
     )
     .sort(orders[order].compare);
   const selection = useSelection(visible.map(({ id }) => id));
@@ -70,8 +87,9 @@ export function ChallengeTable({ initial, teams }: { initial: AdminChallengeRow[
   const clear = () => {
     setSearch('');
     setCategory('');
+    setModuleId('');
     setState('');
-    setOrder('category');
+    setOrder('original');
     selection.clear();
   };
 
@@ -85,6 +103,9 @@ export function ChallengeTable({ initial, teams }: { initial: AdminChallengeRow[
             : 'Los retos que verán los participantes durante el evento.'
         }
       >
+        <ButtonLink href="/admin/retos/modulos">Módulos</ButtonLink>
+        {challenges.length > 1 && <ButtonLink href="/admin/retos/orden">Orden</ButtonLink>}
+        <ButtonLink href="/admin/retos/lista">Desde una lista</ButtonLink>
         <ButtonLink href="/admin/retos/nuevo" look="primary">
           Nuevo reto
         </ButtonLink>
@@ -106,7 +127,7 @@ export function ChallengeTable({ initial, teams }: { initial: AdminChallengeRow[
             <Field label="Buscar reto" small className="max-w-85 flex-1 basis-55">
               <Input
                 type="search"
-                placeholder="Nombre o categoría"
+                placeholder="Nombre, etiqueta o tema"
                 className="h-11.5"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
@@ -123,6 +144,18 @@ export function ChallengeTable({ initial, teams }: { initial: AdminChallengeRow[
                 ),
               ]}
             />
+            {modules.length > 0 && (
+              <Filter
+                label="Módulo"
+                value={moduleId}
+                onChange={setModuleId}
+                options={[
+                  ['', 'Todos'],
+                  ...modules.map(({ id, name }): [string, string] => [id, name]),
+                  [none, 'Sin módulo'],
+                ]}
+              />
+            )}
             <Filter
               label="Estado"
               value={state}
@@ -138,7 +171,7 @@ export function ChallengeTable({ initial, teams }: { initial: AdminChallengeRow[
               onChange={(value) => setOrder(value as Order)}
               options={Object.entries(orders).map(([value, { label }]) => [value, label])}
             />
-            {(search || category || state || order !== 'category') && visible.length > 0 && (
+            {(search || category || moduleId || state || order !== 'original') && visible.length > 0 && (
               <Button look="link" onClick={clear}>
                 Quitar filtros
               </Button>
@@ -150,6 +183,8 @@ export function ChallengeTable({ initial, teams }: { initial: AdminChallengeRow[
           {picked.length > 0 && (
             <Selection
               picked={picked}
+              modules={modules}
+              categories={[...new Set(challenges.map((challenge) => challenge.category))]}
               onClear={selection.clear}
               onChanged={() => {
                 selection.clear();
@@ -195,16 +230,32 @@ export function ChallengeTable({ initial, teams }: { initial: AdminChallengeRow[
                     />
                   </td>
                   <th scope="row" className="min-w-36 font-normal">
-                    <Link
-                      href={`/admin/retos/${challenge.id}`}
-                      className="inline-block pt-1 font-bold underline decoration-field underline-offset-[5px] wrap-anywhere hover:decoration-accent"
-                    >
-                      {challenge.name}
-                    </Link>
-                    <span className="block pb-1 text-muted text-note">
-                      {challenge.category}
-                      {challenge.kind !== 'question' &&
-                        `, ${challengeKindLabels[challenge.kind].toLowerCase()}`}
+                    <span className="flex flex-wrap items-baseline gap-x-2.5">
+                      <Link
+                        href={`/admin/retos/${challenge.id}`}
+                        className="inline-block pt-1 font-bold underline decoration-field underline-offset-[5px] wrap-anywhere hover:decoration-accent"
+                      >
+                        {challenge.name}
+                      </Link>
+                      {challenge.notes > 0 && (
+                        <span
+                          title="Notas internas"
+                          className="inline-flex items-center gap-1 text-muted text-note"
+                        >
+                          <MessageSquareText aria-hidden className="size-4" />
+                          {challenge.notes}
+                          <span className="sr-only">{challenge.notes === 1 ? 'nota' : 'notas'}</span>
+                        </span>
+                      )}
+                    </span>
+                    <span className="block text-balance pb-1 text-muted text-note">
+                      {[
+                        challenge.category,
+                        challenge.kind !== 'question' && challengeKindLabels[challenge.kind].toLowerCase(),
+                        modules.find(({ id }) => id === challenge.moduleId)?.name,
+                      ]
+                        .filter(Boolean)
+                        .join(', ')}
                       <span className="block sm:hidden">
                         {plural(challenge.points, 'punto', 'puntos')},{' '}
                         {plural(challenge.solves, 'acierto', 'aciertos')}
@@ -214,11 +265,15 @@ export function ChallengeTable({ initial, teams }: { initial: AdminChallengeRow[
                   <td className="max-sm:hidden">{difficultyLabels[challenge.difficulty]}</td>
                   <td className="text-right font-bold max-sm:hidden">{formatNumber(challenge.points)}</td>
                   <td className="max-sm:hidden">
-                    <SolvedBar solves={challenge.solves} total={teams} individual={event.mode !== 'teams'} />
+                    <SolvedBar
+                      solves={challenge.solves}
+                      total={challenge.audience}
+                      individual={event.mode !== 'teams'}
+                    />
                   </td>
                   <td className="text-right max-sm:hidden">{formatNumber(challenge.attempts)}</td>
                   <td>
-                    <StateMark state={challenge.state} />
+                    <StateMark challenge={challenge} now={now} />
                   </td>
                 </tr>
               ))}
@@ -246,27 +301,51 @@ export function SolvedBar(props: { solves: number; total: number; individual?: b
   );
 }
 
-export const StateMark = ({ state }: { state: ChallengeState }) => (
-  <span className="inline-flex items-center gap-2.25">
-    <span
-      aria-hidden
-      className={cn(
-        'size-2.5 rounded-full border-[1.5px]',
-        state === 'visible' ? 'border-good bg-good' : 'border-muted',
-        state === 'draft' && 'border-dashed',
-      )}
-    />
-    {challengeStateLabels[state]}
-  </span>
-);
+/** Estado del reto. Uno publicado que todavía no llega a su hora está programado. */
+function StateMark({ challenge, now }: { challenge: AdminChallengeRow; now: number }) {
+  const { timeZone } = useOrg();
+  const { state, publishAt } = challenge;
+  const isScheduled = state === 'visible' && publishAt !== null && Date.parse(publishAt) > now;
+  return (
+    <span className="inline-flex items-baseline gap-2.25">
+      <span
+        aria-hidden
+        className={cn(
+          'size-2.5 flex-none rounded-full border-[1.5px]',
+          state === 'visible' && !isScheduled ? 'border-good bg-good' : 'border-muted',
+          isScheduled && 'border-good',
+          state === 'draft' && 'border-dashed',
+        )}
+      />
+      <span>
+        {isScheduled ? 'Programado' : challengeStateLabels[state]}
+        {isScheduled && (
+          <span className="block whitespace-nowrap text-muted text-note">
+            {formatShort(publishAt, timeZone)}
+          </span>
+        )}
+      </span>
+    </span>
+  );
+}
+
+const searchText = ({ name, category, tags, topics }: AdminChallengeRow) =>
+  normalizeText([name, category, ...tags, ...topics].join(' '));
 
 /** Cambia varios retos a la vez. */
-function Selection(props: { picked: AdminChallengeRow[]; onClear: () => void; onChanged: () => void }) {
-  const { picked, onClear, onChanged } = props;
+function Selection(props: {
+  picked: AdminChallengeRow[];
+  modules: ChallengeModule[];
+  categories: string[];
+  onClear: () => void;
+  onChanged: () => void;
+}) {
+  const { picked, modules, categories, onClear, onChanged } = props;
   const path = useOrgPath();
   const toast = useToast();
+  const ids = picked.map(({ id }) => id);
   const setState = async (state: ChallengeState) => {
-    await api.post(`${path}/admin/challenges/state`, { ids: picked.map(({ id }) => id), state });
+    await api.patch(`${path}/admin/challenges`, { ids, state });
     toast(
       `${plural(picked.length, 'reto', 'retos')} ${state === 'visible' ? 'a la vista' : 'fuera de la vista'}`,
     );
@@ -274,6 +353,8 @@ function Selection(props: { picked: AdminChallengeRow[]; onClear: () => void; on
   };
   const show = useSubmit(() => setState('visible'));
   const solved = picked.filter((challenge) => challenge.state === 'visible' && challenge.solves > 0).length;
+  const solves = picked.reduce((sum, challenge) => sum + challenge.solves, 0);
+  const amount = plural(picked.length, 'reto', 'retos');
   return (
     <SelectionBar
       label={plural(picked.length, 'reto elegido', 'retos elegidos')}
@@ -285,7 +366,7 @@ function Selection(props: { picked: AdminChallengeRow[]; onClear: () => void; on
       </Button>
       <ConfirmButton
         danger={false}
-        title={`¿Ocultar ${plural(picked.length, 'reto', 'retos')}?`}
+        title={`¿Ocultar ${amount}?`}
         description={
           solved > 0
             ? 'Los participantes dejarán de verlos. Mientras estén ocultos, los puntos de quienes ya los resolvieron no cuentan; vuelven al publicarlos otra vez.'
@@ -295,6 +376,32 @@ function Selection(props: { picked: AdminChallengeRow[]; onClear: () => void; on
         onConfirm={() => setState('hidden')}
       >
         Ocultar
+      </ConfirmButton>
+      <ChangeChallenges
+        ids={ids}
+        modules={modules}
+        categories={categories}
+        onChanged={() => {
+          toast(`${amount} con los cambios aplicados`);
+          onChanged();
+        }}
+      />
+      <ConfirmButton
+        look="danger"
+        title={`¿Borrar ${amount}?`}
+        description={
+          solves > 0
+            ? `Se borran con sus pistas, sus archivos y ${plural(solves, 'acierto', 'aciertos')}: quienes los resolvieron pierden esos puntos. No se puede deshacer.`
+            : 'Se borran con sus pistas y sus archivos. No se puede deshacer.'
+        }
+        confirm="Borrar"
+        onConfirm={async () => {
+          await api.post(`${path}/admin/challenges/delete`, { ids });
+          toast(`${amount} ${picked.length === 1 ? 'borrado' : 'borrados'}`);
+          onChanged();
+        }}
+      >
+        Borrar
       </ConfirmButton>
     </SelectionBar>
   );

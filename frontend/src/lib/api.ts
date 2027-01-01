@@ -12,6 +12,10 @@ export class ApiError extends Error {
   }
 }
 
+/** Lo que se le dice a la persona cuando algo no se pudo cargar. */
+export const messageOf = (failure: unknown): string =>
+  failure instanceof ApiError ? failure.message : 'Algo falló. Vuelve a intentarlo.';
+
 const offline = new ApiError({
   code: 'offline',
   message: 'No hay conexión con la página. Revisa tu internet y vuelve a intentarlo.',

@@ -1,8 +1,8 @@
 'use client';
 
 import {
-  type AdminChallengeRow,
   type ChallengeFile,
+  type ChallengeModule,
   challengeKindLabels,
   challengeValue,
   DIFFICULTIES,
@@ -24,17 +24,17 @@ import { Checkbox, Choices, Field, FieldError, Input, Select, Textarea } from '@
 import { FilePicker } from '@/components/ui/file-picker';
 import { toNumber } from '@/lib/number';
 import { useSubmit } from '@/lib/use-submit';
+import { Hints } from './challenge-hints';
 import { KindChoices, KindFields, type SectionProps } from './challenge-kind';
-import { answerInCopy, type ChallengeValues, newAnswer, newHint } from './challenge-values';
-
-export type OtherChallenge = Pick<AdminChallengeRow, 'id' | 'name' | 'category'>;
+import { MoreOptions, type OtherChallenge } from './challenge-options';
+import { answerInCopy, type ChallengeValues, newAnswer } from './challenge-values';
 
 const pair = 'grid gap-x-4 gap-y-5 sm:grid-cols-2';
 
 export function ChallengeForm(
-  props: SectionProps & { others: OtherChallenge[]; isNew: boolean } & FilesProps,
+  props: SectionProps & { others: OtherChallenge[]; modules: ChallengeModule[]; isNew: boolean } & FilesProps,
 ) {
-  const { values, change, errors, others, isNew, ...files } = props;
+  const { values, change, errors, others, modules, isNew, ...files } = props;
   const section = { values, change, errors };
   const categories = [...new Set([...others.map((item) => item.category), ...SUGGESTED_CATEGORIES])];
   const listId = useId();
@@ -98,7 +98,7 @@ export function ChallengeForm(
       <Points {...section} />
       <Hints {...section} />
       <Files {...files} />
-      <MoreOptions {...section} others={others} />
+      <MoreOptions {...section} others={others} modules={modules} />
     </>
   );
 }
@@ -106,14 +106,19 @@ export function ChallengeForm(
 function Answers({ values, change, errors }: SectionProps) {
   const { event } = useOrg();
   const { answers } = values;
+  const all = values.solveRule === 'all';
   const update = (key: number, changes: Partial<(typeof answers)[number]>) =>
     change({ answers: answers.map((answer) => (answer.key === key ? { ...answer, ...changes } : answer)) });
+  const labelOf = (index: number) => {
+    if (all && answers.length > 1) return `Respuesta ${index + 1} de ${answers.length}`;
+    return index === 0 ? 'Respuesta correcta' : `También se acepta (${index + 1})`;
+  };
   return (
     <div className="flex flex-col gap-4">
       {answers.map((answer, index) => (
         <div key={answer.key}>
           <Field
-            label={index === 0 ? 'Respuesta correcta' : `También se acepta (${index + 1})`}
+            label={labelOf(index)}
             error={errors[`answers.${index}.value`] ?? (index === 0 ? errors.answers : undefined)}
             hint={
               answer.kind === 'pattern'
@@ -164,7 +169,7 @@ function Answers({ values, change, errors }: SectionProps) {
           className="self-start"
           onClick={() => change({ answers: [...answers, newAnswer()] })}
         >
-          Añadir otra respuesta válida
+          {all ? 'Añadir otra respuesta' : 'Añadir otra respuesta válida'}
         </Button>
       )}
     </div>
@@ -228,65 +233,6 @@ function Curve({ values }: { values: ChallengeValues }) {
       {middle > 1 && middle < decay && `; con ${middle}, ${worth(middle)}`}; desde {formatNumber(decay)},{' '}
       {worth(decay)}. Todos los que lo resolvieron suman lo mismo.
     </p>
-  );
-}
-
-function Hints({ values, change, errors }: SectionProps) {
-  const { hints } = values;
-  const update = (key: number, changes: Partial<(typeof hints)[number]>) =>
-    change({ hints: hints.map((hint) => (hint.key === key ? { ...hint, ...changes } : hint)) });
-  return (
-    <fieldset className="min-w-0">
-      <legend className="mb-2 font-bold">Pistas</legend>
-      {hints.length === 0 && (
-        <p className="mb-3 text-muted">
-          Ayudan a quien se queda sin ideas. Cada equipo decide si gasta puntos en abrirlas.
-        </p>
-      )}
-      <div className="flex flex-col gap-4">
-        {hints.map((hint, index) => (
-          <div key={hint.key} className="flex flex-wrap items-start gap-2.5">
-            <Field
-              small
-              label={`Pista ${index + 1}`}
-              className="flex-1 basis-65"
-              error={errors[`hints.${index}.content`]}
-            >
-              <Textarea
-                rows={2}
-                value={hint.content}
-                onChange={(event) => update(hint.key, { content: event.target.value })}
-              />
-            </Field>
-            <div className="flex items-end gap-2">
-              <Field small label="Cuesta" className="w-24" error={errors[`hints.${index}.cost`]}>
-                <Input
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  step={5}
-                  value={hint.cost}
-                  onChange={(event) => update(hint.key, { cost: event.target.value })}
-                />
-              </Field>
-              <IconButton
-                label={`Quitar la pista ${index + 1}`}
-                className="size-12 rounded-[10px]"
-                onClick={() => change({ hints: hints.filter((item) => item.key !== hint.key) })}
-              >
-                <X aria-hidden className="size-4.5" />
-              </IconButton>
-            </div>
-          </div>
-        ))}
-      </div>
-      <FieldError>{errors.hints}</FieldError>
-      {hints.length < 10 && (
-        <Button size="sm" className="mt-3" onClick={() => change({ hints: [...hints, newHint()] })}>
-          Añadir una pista
-        </Button>
-      )}
-    </fieldset>
   );
 }
 
@@ -359,74 +305,3 @@ const FileRow = (props: { name: string; size: number; children: React.ReactNode 
     {props.children}
   </li>
 );
-
-/** Lo que la mayoría de los retos no necesita. */
-function MoreOptions({ values, change, errors, others }: SectionProps & { others: OtherChallenge[] }) {
-  const { requires, maxAttempts } = values;
-  const inUse = requires.length > 0 || maxAttempts !== '';
-  const invalid = Object.keys(errors).some((name) => /^(requires|maxAttempts)/.test(name));
-  const [open, setOpen] = useState(inUse);
-  const free = others.filter((item) => !requires.includes(item.id));
-  return (
-    <Details
-      summary="Más opciones"
-      open={open || invalid}
-      onToggle={(event) => setOpen(event.currentTarget.open)}
-    >
-      <div className="mt-3 flex flex-col gap-5">
-        <Field
-          label="Se abre al resolver"
-          hint={requires.length === 0 ? 'Sin elegir ninguno, se abre desde el principio.' : undefined}
-          error={Object.entries(errors).find(([name]) => name.startsWith('requires'))?.[1]}
-        >
-          <Select
-            value=""
-            disabled={free.length === 0}
-            onChange={(event) => change({ requires: [...requires, event.target.value] })}
-          >
-            <option value="">{requires.length === 0 ? 'Elegir otro reto' : 'Añadir otro más'}</option>
-            {free.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name} ({item.category})
-              </option>
-            ))}
-          </Select>
-        </Field>
-        {requires.length > 0 && (
-          <ul className="-mt-2 flex flex-wrap gap-2">
-            {requires.map((id) => {
-              const name = others.find((item) => item.id === id)?.name ?? 'Un reto borrado';
-              return (
-                <li key={id} className="flex items-center rounded-full bg-soft pl-4 font-semibold">
-                  <span className="min-w-0 wrap-anywhere">{name}</span>
-                  <button
-                    type="button"
-                    aria-label={`Dejar de exigir ${name}`}
-                    onClick={() => change({ requires: requires.filter((item) => item !== id) })}
-                    className="grid size-11 flex-none place-items-center rounded-full hover:text-accent"
-                  >
-                    <X aria-hidden className="size-4" />
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        <Field
-          label="Intentos por equipo"
-          hint="Vacío: sin límite. Aun así, nadie puede enviar respuestas sin parar."
-          error={errors.maxAttempts}
-        >
-          <Input
-            type="number"
-            inputMode="numeric"
-            min={1}
-            value={maxAttempts}
-            onChange={(event) => change({ maxAttempts: event.target.value })}
-            className="max-w-40"
-          />
-        </Field>
-      </div>
-    </Details>
-  );
-}

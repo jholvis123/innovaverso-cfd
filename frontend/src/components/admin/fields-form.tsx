@@ -12,12 +12,11 @@ import {
   formErrors,
   type OrgProfile,
 } from '@innovaverso/contracts';
-import { ArrowDown, ArrowUp } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { type FormEvent, type MouseEvent, useRef, useState } from 'react';
+import { type FormEvent, useRef, useState } from 'react';
 import { FieldInputs } from '@/components/fields/field-inputs';
 import { useOrg, useOrgPath } from '@/components/org-context';
-import { Button, IconButton } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { ConfirmButton } from '@/components/ui/dialog';
 import { Checkbox, Field, FieldError, Input, Select, Textarea } from '@/components/ui/field';
 import { Empty } from '@/components/ui/notice';
@@ -27,6 +26,7 @@ import { ApiError, api } from '@/lib/api';
 import { useDraft, useFieldErrors } from '@/lib/use-draft';
 import { useSubmit } from '@/lib/use-submit';
 import { ActionBar } from './action-bar';
+import { MoveButtons, moved } from './move-buttons';
 
 type Owner = keyof CustomFields;
 
@@ -173,15 +173,6 @@ function FieldList(props: {
 }) {
   const { title, intro, empty, drafts, errors, onChange } = props;
   const list = useRef<HTMLDivElement>(null);
-  const move = (index: number, by: -1 | 1) => (click: MouseEvent<HTMLButtonElement>) => {
-    const button = click.currentTarget;
-    const next = [...drafts];
-    const [draft] = next.splice(index, 1);
-    next.splice(index + by, 0, draft!);
-    onChange(next);
-    // Al cambiar de sitio, la ficha pierde el foco: se devuelve al mismo botón.
-    requestAnimationFrame(() => button.focus());
-  };
   return (
     <Panel>
       <PanelTitle>{title}</PanelTitle>
@@ -195,13 +186,13 @@ function FieldList(props: {
               key={draft.key}
               draft={draft}
               index={index}
+              total={drafts.length}
               errors={errors}
               onChange={(changes) =>
                 onChange(drafts.map((item) => (item.key === draft.key ? { ...item, ...changes } : item)))
               }
               onRemove={() => onChange(drafts.filter((item) => item.key !== draft.key))}
-              onUp={index > 0 ? move(index, -1) : undefined}
-              onDown={index < drafts.length - 1 ? move(index, 1) : undefined}
+              onMove={(to) => onChange(moved(drafts, index, to))}
             />
           ))}
         </div>
@@ -229,13 +220,13 @@ function FieldList(props: {
 function FieldCard(props: {
   draft: Draft;
   index: number;
+  total: number;
   errors: Record<string, string>;
   onChange: (changes: Partial<Draft>) => void;
   onRemove: () => void;
-  onUp: ((click: MouseEvent<HTMLButtonElement>) => void) | undefined;
-  onDown: ((click: MouseEvent<HTMLButtonElement>) => void) | undefined;
+  onMove: (to: number) => void;
 }) {
-  const { draft, index, errors, onChange, onRemove, onUp, onDown } = props;
+  const { draft, index, total, errors, onChange, onRemove, onMove } = props;
   const name = draft.label.trim() || `el dato ${index + 1}`;
   const wrongOption = Object.keys(errors).find((key) => key.startsWith(`${index}.options`));
   return (
@@ -244,12 +235,7 @@ function FieldCard(props: {
       <div className="flex items-center justify-between gap-3">
         <span className="font-semibold text-muted">Dato {index + 1}</span>
         <span className="flex items-center gap-1.5">
-          <IconButton label={`Subir ${name}`} disabled={!onUp} onClick={onUp}>
-            <ArrowUp aria-hidden className="size-4.5" />
-          </IconButton>
-          <IconButton label={`Bajar ${name}`} disabled={!onDown} onClick={onDown}>
-            <ArrowDown aria-hidden className="size-4.5" />
-          </IconButton>
+          <MoveButtons name={name} index={index} total={total} onMove={onMove} />
           {draft.id ? (
             <ConfirmButton
               look="link"
