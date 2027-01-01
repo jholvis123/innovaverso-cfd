@@ -19,9 +19,9 @@ test('crea un reto con archivo y pista, lo prueba, lo publica y lo oculta', asyn
   await organizer
     .getByLabel('Enunciado', { exact: true })
     .fill('¿Cuánto es **dos más dos**? Mira el archivo.');
-  await organizer.getByLabel('Respuesta correcta').fill('Cuátro');
+  await organizer.getByRole('textbox', { name: 'Respuesta correcta' }).fill('Cuátro');
   await organizer.getByRole('button', { name: 'Añadir una pista' }).click();
-  await organizer.getByLabel('Pista 1', { exact: true }).fill('Usa los dedos');
+  await organizer.getByRole('group', { name: 'Pista 1' }).getByLabel('Qué dice').fill('Usa los dedos');
   await organizer.getByLabel('Añadir un archivo').setInputFiles({
     name: 'numeros.txt',
     mimeType: 'text/plain',

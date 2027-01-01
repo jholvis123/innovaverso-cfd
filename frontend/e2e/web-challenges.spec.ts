@@ -32,7 +32,7 @@ test('sube su propia página, la prueba, la publica y un participante la resuelv
   await organizer.getByRole('link', { name: 'Descargar una página de ejemplo' }).click();
   await upload.setInputFiles(await (await downloading).path());
   await expect(organizer.getByText('Empieza en public/index.php')).toBeVisible();
-  await expect(organizer.getByLabel('Respuesta correcta')).toHaveCount(0);
+  await expect(organizer.getByRole('textbox', { name: 'Respuesta correcta' })).toHaveCount(0);
 
   // Se prueba sin haber guardado nada.
   const findAnswer = async (site: Page) => {
@@ -83,7 +83,7 @@ test('un sitio listo para usar se prueba antes de guardarlo', async ({ browser }
   await organizer.getByRole('radio', { name: /Sitio web listo para usar/ }).check();
   await organizer.getByRole('radio', { name: /Cookies que se pueden cambiar/ }).check();
   await expect(organizer.getByLabel('Enunciado', { exact: true })).not.toHaveValue('');
-  await expect(organizer.getByLabel('Respuesta correcta')).toHaveCount(0);
+  await expect(organizer.getByRole('textbox', { name: 'Respuesta correcta' })).toHaveCount(0);
 
   await organizer.getByLabel('Nombre del sitio').fill('Panadería Aurora');
   const site = await openSite(
@@ -106,7 +106,7 @@ test('un reto en otro servidor se abre con un botón', async ({ browser }) => {
   await organizer.getByLabel('Dirección de la página').fill('https://retos.example.org/banco');
   await organizer.getByLabel('Nombre', { exact: true }).fill('El banco');
   await organizer.getByLabel('Categoría', { exact: true }).fill('Web');
-  await organizer.getByLabel('Respuesta correcta').fill('flag{caja}');
+  await organizer.getByRole('textbox', { name: 'Respuesta correcta' }).fill('flag{caja}');
   await organizer.getByRole('button', { name: 'Publicar' }).click();
   await organizer.waitForURL(/\/admin\/retos\/[0-9a-f-]{36}$/);
 

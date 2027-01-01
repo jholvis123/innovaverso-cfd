@@ -18,6 +18,8 @@ export default defineConfig({
     baseURL: process.env.E2E_URL ?? 'http://localhost:3000',
     // En Windows usa el navegador Edge del sistema: no hay que descargar otro.
     ...(process.platform === 'win32' && { channel: 'msedge' }),
+    // Un botón que no aparece se sabe pronto, sin gastar todo el tiempo de la prueba.
+    actionTimeout: 20_000,
     locale: 'es-BO',
     timezoneId: 'America/La_Paz',
     screenshot: 'only-on-failure',
