@@ -42,6 +42,8 @@ export async function startDisposable() {
     CHALLENGES_CONTROL_URL: `http://127.0.0.1:${CHALLENGES_PORT}`,
     CHALLENGES_SECRET: secret(),
     ANSWERS_SECRET: secret(),
+    // Cada prueba crea su organización, y todas salen de la misma conexión.
+    NEW_PAGES_PER_HOUR: '1000',
   });
   migrate();
 

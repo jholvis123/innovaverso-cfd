@@ -11,6 +11,7 @@ import { eq, inArray, sql } from 'drizzle-orm';
 import type { Request, Response } from 'express';
 import { AuthService } from '../accounts/auth.service.js';
 import { audit } from '../core/audit.js';
+import { Config } from '../core/config.js';
 import { isIncomplete, type OrgContext, type SessionUser } from '../core/context.js';
 import { Database, type Tx } from '../core/database.js';
 import { Directory } from '../core/directory.js';
@@ -35,6 +36,7 @@ export class OrganizationsService {
     private readonly live: LiveBus,
     private readonly directory: Directory,
     private readonly storage: FileStorage,
+    private readonly config: Config,
   ) {}
 
   /** Dice si una dirección está libre y, si no, propone una parecida que sí lo está. */
@@ -69,7 +71,7 @@ export class OrganizationsService {
     if (!user && !account) throw badField('account.email', 'Crea tu cuenta para continuar.');
     await this.limits.hit(
       `crear:${request.ip}`,
-      20,
+      this.config.newPagesPerHour,
       hour,
       'Se crearon demasiadas páginas desde tu conexión.',
     );

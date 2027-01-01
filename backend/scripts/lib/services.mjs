@@ -15,6 +15,7 @@ const settings = {
     'API_HOST',
     'API_PORT',
     'PROXY_HOPS',
+    'NEW_PAGES_PER_HOUR',
     'AUTH_SECRET',
     'DATABASE_URL',
     'FILES_DIR',

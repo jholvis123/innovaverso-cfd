@@ -19,6 +19,8 @@ const environment = z.object({
   ANSWERS_SECRET: secret,
   /** Servidores entre el navegador y la API que añaden la dirección del visitante. */
   PROXY_HOPS: z.coerce.number().int().min(1).default(1),
+  /** Cuántas páginas de organización se pueden crear en una hora desde la misma conexión. */
+  NEW_PAGES_PER_HOUR: z.coerce.number().int().min(1).default(20),
 });
 
 export class Config {
@@ -43,6 +45,9 @@ export class Config {
   }
   get proxyHops() {
     return this.env.PROXY_HOPS;
+  }
+  get newPagesPerHour() {
+    return this.env.NEW_PAGES_PER_HOUR;
   }
   get databaseUrl() {
     return this.env.DATABASE_URL;
