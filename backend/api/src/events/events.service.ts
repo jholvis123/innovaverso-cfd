@@ -90,6 +90,7 @@ export class EventsService {
           event: events,
           challenges: tx.$count(challenges, eq(challenges.eventId, events.id)),
           teams: tx.$count(teams, eq(teams.eventId, events.id)),
+          people: tx.$count(participants, eq(participants.eventId, events.id)),
         })
         .from(events)
         .orderBy(desc(events.startsAt));

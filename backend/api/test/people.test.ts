@@ -227,6 +227,10 @@ describe('varias personas a la vez', () => {
     expect(after.division.id).not.toBe(afternoon.id);
     expect(after.joinCode).not.toBe(before.joinCode);
     expect(await names(org, 'filter=noTeam')).toEqual(['Caro']);
+    expect(ok(await org.owner.get(org.path('/admin/events')))).toMatchObject([
+      { name: 'Revancha', people: 3, teams: 1 },
+      { people: 3, teams: 1 },
+    ]);
   });
 });
 

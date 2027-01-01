@@ -357,6 +357,7 @@ export interface EventListItem {
   isCurrent: boolean;
   challenges: number;
   teams: number;
+  people: number;
 }
 
 export const copyEventSchema = z
