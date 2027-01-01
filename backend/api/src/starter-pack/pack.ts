@@ -5,6 +5,7 @@ import {
   findWebTemplate,
   type PackItem,
   type WebTemplateId,
+  webTemplateSolution,
 } from '@innovaverso/contracts';
 import { zip } from '@innovaverso/sites';
 import { starryPng, tcpCapture } from './formats.js';
@@ -18,6 +19,10 @@ export interface PackChallenge {
   points: number;
   description: string;
   hints: { content: string; cost: number }[];
+  /** Qué se aprende con él: solo lo ve la organización. */
+  topics: string[];
+  /** Cómo se resuelve. También es solo para la organización, hasta que decida mostrarla. */
+  solution: string;
   /** Los retos web no la llevan: cada equipo tiene la suya. */
   answer?: AnswerRule;
   template?: WebTemplateId;
@@ -32,11 +37,11 @@ export interface PackChallenge {
 export function buildStarterPack(prefix: string, now = new Date()): PackChallenge[] {
   const flag = (words: string) => `${prefix}{${words}_${randomBytes(5).toString('hex')}}`;
   return [
-    web('visible-code', 'Lo que no se ve'),
-    web('cookies', 'Galletas olvidadas'),
-    web('sql-injection', 'Inicio sin llave'),
-    web('other-accounts', 'El recibo de al lado'),
-    web('weak-token', 'Pase de visita'),
+    web('visible-code', 'Lo que no se ve', 'Lectura de código'),
+    web('cookies', 'Galletas olvidadas', 'Sesiones'),
+    web('sql-injection', 'Inicio sin llave', 'Inyección SQL'),
+    web('other-accounts', 'El recibo de al lado', 'Control de acceso'),
+    web('weak-token', 'Pase de visita', 'Sesiones', 'Contraseñas débiles'),
     caesar(flag('las_letras_dan_la_vuelta')),
     layers(flag('capa_tras_capa')),
     commonModulus(flag('un_modulo_para_dos')),
@@ -64,7 +69,7 @@ export const starterPackList = (): PackItem[] => {
 const exact = (value: string): AnswerRule => ({ kind: 'exact', value, tolerant: false });
 const text = (content: string) => Buffer.from(content, 'utf8');
 
-function web(id: WebTemplateId, name: string): PackChallenge {
+function web(id: WebTemplateId, name: string, ...topics: string[]): PackChallenge {
   const template = findWebTemplate(id);
   return {
     key: id,
@@ -77,6 +82,8 @@ function web(id: WebTemplateId, name: string): PackChallenge {
       content,
       cost: index === 0 ? 0 : Math.round(template.points / 100) * 10,
     })),
+    topics,
+    solution: webTemplateSolution(id),
     template: id,
   };
 }
@@ -105,6 +112,8 @@ function caesar(answer: string): PackChallenge {
         cost: 0,
       },
     ],
+    topics: ['Cifrado'],
+    solution: `Cada letra avanzó ${shift} lugares en el alfabeto: retrocede ${shift} en todas y se lee el mensaje.\n\nSin saber el número, basta con probar las 25 posibilidades hasta que una se entienda. CyberChef las muestra juntas con «ROT13 Brute Force».`,
     answer: exact(answer),
   };
 }
@@ -123,6 +132,9 @@ function layers(answer: string): PackChallenge {
       { content: 'Solo aparecen números y letras de la `a` a la `f`. ¿Qué sistema los usa?', cost: 0 },
       { content: 'La segunda capa es Base64. La última es la más simple: prueba a leer al revés.', cost: 20 },
     ],
+    topics: ['Codificación'],
+    solution:
+      '1. Pasa el texto de hexadecimal a letras.\n2. Lo que sale es Base64: descífralo.\n3. Lee el resultado de atrás hacia adelante.',
     answer: exact(answer),
   };
 }
@@ -163,6 +175,22 @@ function commonModulus(answer: string): PackChallenge {
         cost: 60,
       },
     ],
+    topics: ['Cifrado', 'Programación'],
+    solution: `Los dos exponentes no tienen divisores comunes, así que los dos cifrados bastan para despejar el mensaje sin la clave privada. En Python, con los números del archivo:
+
+\`\`\`python
+def euclides(a, b):
+    if b == 0:
+        return a, 1, 0
+    d, x, y = euclides(b, a % b)
+    return d, y, x - a // b * y
+
+_, a, b = euclides(e1, e2)
+mensaje = pow(c1, a, n) * pow(c2, b, n) % n
+print(mensaje.to_bytes(128, "big").lstrip(b"\\0").decode())
+\`\`\`
+
+Uno de los dos exponentes sale negativo: \`pow\` calcula solo el inverso desde Python 3.8.`,
     answer: exact(answer),
     files: [{ name: 'mensajes.txt', content: text(content) }],
   };
@@ -183,6 +211,9 @@ function photo(answer: string): PackChallenge {
         cost: 0,
       },
     ],
+    topics: ['Archivos'],
+    solution:
+      'La respuesta está en el comentario de la imagen. Se lee con `exiftool cielo.png`, con un visor de metadatos en línea o al abrir el archivo con un editor de texto.',
     answer: exact(answer),
     files: [{ name: 'cielo.png', content: starryPng(480, 320, Math.random, answer) }],
   };
@@ -245,6 +276,9 @@ function capture(answer: string, now: Date): PackChallenge {
       },
       { content: 'El adjunto del correo está en Base64.', cost: 20 },
     ],
+    topics: ['Redes', 'Codificación'],
+    solution:
+      '1. Abre la captura con Wireshark y usa «Seguir flujo TCP»: es un correo enviado sin cifrar.\n2. Copia el bloque en Base64 del adjunto `informe.txt`.\n3. Descífralo: el informe trae la clave del armario, que es la respuesta.',
     answer: exact(answer),
     files: [{ name: 'laboratorio.pcap', content: tcpCapture(client, server, [...messages], now) }],
   };
@@ -274,6 +308,9 @@ function hiddenArchive(answer: string): PackChallenge {
         cost: 25,
       },
     ],
+    topics: ['Archivos'],
+    solution:
+      'Al terminar la imagen, después de `IEND`, empieza un archivo ZIP. Ábrelo con `unzip noche.png` o cambia la extensión a `.zip`. La respuesta está en `nota.txt`.',
     answer: exact(answer),
     files: [{ name: 'noche.png', content: Buffer.concat([starryPng(360, 240, Math.random), archive]) }],
     requires: ['photo'],
@@ -316,6 +353,13 @@ if __name__ == "__main__":
         cost: 15,
       },
     ],
+    topics: ['Lectura de código', 'Codificación'],
+    solution: `El programa pasa la clave a Base64, le da la vuelta y la compara con las piezas ya ordenadas. Para leerla se hace lo contrario. Basta con añadir estas líneas después de \`ORDEN\`:
+
+\`\`\`python
+junto = "".join(PIEZAS[i] for i in ORDEN)
+print(base64.b64decode(junto[::-1]).decode())
+\`\`\``,
     answer: exact(answer),
     files: [{ name: 'cerradura.py', content: text(program) }],
   };
@@ -364,6 +408,16 @@ if __name__ == "__main__":
       },
       { content: 'Si `a ^ b == c`, entonces `a == c ^ b`.', cost: 35 },
     ],
+    topics: ['Lectura de código', 'Programación'],
+    solution: `\`estado\` no depende de lo que se escribe: se pueden repetir las mismas cuentas y deshacer el XOR de cada número. Estas líneas van después de \`DATOS\`:
+
+\`\`\`python
+estado, pase = ${start}, ""
+for i, dato in enumerate(DATOS):
+    estado = (estado * 31 + i * ${step}) % 251
+    pase += chr(dato ^ estado)
+print(pase)
+\`\`\``,
     answer: exact(answer),
     files: [{ name: 'saltos.py', content: text(program) }],
     requires: ['visible-password'],
@@ -380,6 +434,9 @@ function coordinates(): PackChallenge {
     description:
       'En la última página de una libreta de viaje solo hay esto:\n\n```\n19°35′ S, 65°45′ O\n```\n\n¿Qué ciudad es? Escribe solo su nombre.',
     hints: [{ content: 'Cualquier mapa en línea acepta coordenadas. La `O` es de oeste.', cost: 0 }],
+    topics: ['Búsqueda de información'],
+    solution:
+      'Es **Potosí**, en Bolivia. En un mapa en línea se puede buscar tal cual o en decimales: `-19.58, -65.75`.',
     answer: { kind: 'exact', value: 'Potosí', tolerant: true },
   };
 }
@@ -394,6 +451,9 @@ function reservedNames(): PackChallenge {
     description:
       'Los manuales de internet usan `example.com` en sus ejemplos y nadie puede registrarlo. Lo reservó un documento técnico publicado en junio de 1999.\n\n¿Qué número de RFC es?',
     hints: [{ content: 'Los RFC son públicos. El buscador oficial está en `rfc-editor.org`.', cost: 0 }],
+    topics: ['Búsqueda de información'],
+    solution:
+      'Es el [RFC 2606](https://www.rfc-editor.org/rfc/rfc2606), «Reserved Top Level DNS Names». Aparece al buscar `example.com` en `rfc-editor.org`.',
     answer: { kind: 'pattern', value: '(rfc[ -]?)?2606', tolerant: true },
   };
 }

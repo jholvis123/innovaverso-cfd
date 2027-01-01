@@ -130,3 +130,9 @@ export const webTemplates: readonly WebTemplate[] = [
 
 export const findWebTemplate = (id: WebTemplateId): WebTemplate =>
   webTemplates.find((template) => template.id === id)!;
+
+/** Los pasos de la solución como texto: una lista numerada en Markdown. */
+export const webTemplateSolution = (id: WebTemplateId): string =>
+  findWebTemplate(id)
+    .solution.map((step, index) => `${index + 1}. ${step}`)
+    .join('\n');

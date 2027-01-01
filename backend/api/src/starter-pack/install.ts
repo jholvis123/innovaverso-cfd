@@ -41,6 +41,8 @@ export async function installStarterPack(tx: Tx, storage: FileStorage, target: T
           kind: item.template ? 'template' : 'question',
           template: item.template,
           templateConfig: item.template && findWebTemplate(item.template).config,
+          topics: item.topics,
+          solution: item.solution,
         })
         .returning({ id: challenges.id });
       const challengeId = row!.id;

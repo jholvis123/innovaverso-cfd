@@ -38,6 +38,15 @@ describe('paquete de inicio', () => {
     }
   });
 
+  it('cada uno dice qué enseña y cómo se resuelve', () => {
+    for (const item of pack) {
+      expect(item.topics.length, item.name).toBeGreaterThan(0);
+      expect(item.solution.length, item.name).toBeGreaterThan(40);
+    }
+    // Pocos temas, para que el informe los compare.
+    expect(new Set(pack.flatMap((item) => item.topics)).size).toBeLessThanOrEqual(12);
+  });
+
   it('César: probar los 25 desplazamientos', () => {
     const item = get('caesar');
     const shifted = (text: string, by: number) =>
@@ -149,6 +158,26 @@ describe('paquete de inicio', () => {
         return value ^ state;
       });
       solves(item, Buffer.from(letters).toString());
+    });
+
+    it.skipIf(!python)('las soluciones escritas funcionan al copiarlas', () => {
+      const snippet = (item: PackChallenge) => /```python\n([\s\S]+?)\n```/.exec(item.solution)![1]!;
+      const solve = (item: PackChallenge, given: string) => {
+        const path = join(folder, `solucion-${item.key}.py`);
+        writeFileSync(path, `${given}\n${snippet(item)}\n`);
+        return execFileSync(python!, ['-I', path]).toString().trim();
+      };
+      for (const key of ['visible-password', 'jumps'])
+        solves(get(key), solve(get(key), file(get(key)).toString().split('\ndef ')[0]!));
+      const rsa = get('common-modulus');
+      const names = ['n', 'e1', 'c1', 'n', 'e2', 'c2'];
+      const numbers = [
+        ...file(rsa)
+          .toString()
+          .matchAll(/^\w = (\d+)$/gm),
+      ];
+      const given = numbers.map((match, index) => `${names[index]} = ${match[1]}`).join('\n');
+      solves(rsa, solve(rsa, given));
     });
 
     it.skipIf(!python)('los programas aceptan la respuesta y rechazan otra', () => {
