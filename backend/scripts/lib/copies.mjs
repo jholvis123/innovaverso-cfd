@@ -164,14 +164,22 @@ async function appliedMigrations(client) {
   return applied.rows.map((row) => row.hash);
 }
 
-/** Archivos que la base menciona: los de los retos, las páginas subidas y los logotipos. */
+/**
+ * Archivos que la base menciona. Las columnas con el nombre de un archivo terminan en `_key`: se buscan
+ * en vez de escribirlas aquí, así la copia también sirve con una base que todavía no se actualizó.
+ */
 async function storedKeys(client) {
-  const { rows } = await client.query(
-    `select storage_key as key from challenge_files
-     union all select storage_key from sites
-     union all select logo_key from organizations where logo_key is not null`,
+  const columns = await client.query(
+    `select table_name as "table", column_name as "column" from information_schema.columns
+     where table_schema = 'public' and column_name like '%\\_key'`,
   );
-  return rows.map((row) => row.key);
+  const keys = [];
+  for (const { table, column } of columns.rows) {
+    const [from, name] = [table, column].map(pg.escapeIdentifier);
+    const { rows } = await client.query(`select ${name} as key from ${from} where ${name} is not null`);
+    keys.push(...rows.map((row) => row.key));
+  }
+  return keys;
 }
 
 /** Tablas en el orden en que se pueden llenar: antes van aquellas a las que apuntan las demás. */
