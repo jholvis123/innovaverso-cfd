@@ -124,8 +124,7 @@ describe('retos con una página propia', () => {
       org.owner.post(org.path('/admin/challenges'), newChallenge({ kind: 'site', answers: [], ...changes }));
     expect(errorOf(await create({})).fields).toEqual({ siteId: 'Sube tu página para poder publicarlo' });
     const { id } = ok(await create({ state: 'draft' }));
-    const publish = () =>
-      org.owner.post(org.path('/admin/challenges/state'), { ids: [id], state: 'visible' });
+    const publish = () => org.owner.patch(org.path('/admin/challenges'), { ids: [id], state: 'visible' });
     expect(errorOf(await publish()).message).toMatch(/falta subir la página\.$/);
     expect((await org.owner.post(org.path(`/challenges/${id}/copy`))).status).toBe(404);
 

@@ -1,16 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
   type CustomField,
+  challengeColumns,
   checkFieldValues,
   countryOptions,
   customFieldsSchema,
   fieldText,
   formErrors,
   guessColumns,
-  type ListContext,
+  listChallenges,
   listPeople,
   mergeFieldValues,
   missingFields,
+  newChallengesSchema,
+  type PeopleListContext,
+  personColumns,
 } from '../dist/index.js';
 
 const field = (changes: Partial<CustomField> = {}): CustomField => ({
@@ -88,7 +92,7 @@ describe('datos propios', () => {
 
 describe('listas de personas', () => {
   const shift = field({ label: 'Turno', kind: 'choice', options: ['Mañana', 'Tarde'] });
-  const context: ListContext = {
+  const context: PeopleListContext = {
     mode: 'teams',
     divisions: [
       { id: 'd1', name: '4.º A' },
@@ -96,7 +100,8 @@ describe('listas de personas', () => {
     ],
     fields: [shift],
   };
-  const read = (rows: string[][], own = context) => listPeople(rows, guessColumns(rows, own), own);
+  const guess = (rows: string[][], own = context) => guessColumns(rows, personColumns(own));
+  const read = (rows: string[][], own = context) => listPeople(rows, guess(rows, own), own);
 
   it('reconoce las columnas por su título, aunque la lista lleve un encabezado', () => {
     const rows = [
@@ -107,8 +112,8 @@ describe('listas de personas', () => {
       ['', '', '', '', '', '', 'una nota suelta'],
       ['2', 'Luis', 'Mamani', '5.º', '', 'noche', ''],
     ];
-    expect(guessColumns(rows, context)).toEqual({
-      columns: ['ignore', 'name', 'surname', 'division', 'team', `field:${shift.id}`, 'ignore'],
+    expect(guess(rows)).toEqual({
+      columns: [null, 'name', 'surname', 'division', 'team', `field:${shift.id}`, null],
       firstRow: 3,
     });
     expect(read(rows)).toEqual([
@@ -135,7 +140,7 @@ describe('listas de personas', () => {
       ['1', 'Ana Quispe'],
       ['2', 'Luis Mamani'],
     ];
-    expect(guessColumns(rows, context)).toEqual({ columns: ['ignore', 'name'], firstRow: 0 });
+    expect(guess(rows)).toEqual({ columns: [null, 'name'], firstRow: 0 });
     expect(read(rows).map(({ row, person }) => [row, person.displayName])).toEqual([
       [1, 'Ana Quispe'],
       [2, 'Luis Mamani'],
@@ -143,16 +148,94 @@ describe('listas de personas', () => {
   });
 
   it('no ofrece equipos ni divisiones en un evento que no los usa', () => {
-    const alone: ListContext = { mode: 'individual', divisions: [], fields: [] };
+    const alone: PeopleListContext = { mode: 'individual', divisions: [], fields: [] };
     const rows = [
       ['Estudiante', 'Equipo', 'Curso', 'Usuario', 'Contraseña'],
       ['Ana', 'Cóndores', '4.º A', 'ana', 'clave larga'],
     ];
-    expect(guessColumns(rows, alone).columns).toEqual(['name', 'ignore', 'ignore', 'username', 'password']);
+    expect(guess(rows, alone).columns).toEqual(['name', null, null, 'username', 'password']);
     expect(read(rows, alone)[0]!.person).toEqual({
       displayName: 'Ana',
       username: 'ana',
       password: 'clave larga',
+    });
+  });
+
+  it('un dato propio se queda con la columna que lleva su nombre', () => {
+    const course = field({ label: 'Curso' });
+    expect(guess([['Nombre', 'Curso']], { ...context, fields: [course] }).columns).toEqual([
+      'name',
+      `field:${course.id}`,
+    ]);
+  });
+});
+
+describe('listas de retos', () => {
+  const modules = [{ id: crypto.randomUUID(), name: 'Unidad 1', description: '', divisionIds: null }];
+  const context = { modules, state: 'visible', tolerant: true } as const;
+  const read = (rows: string[][]) =>
+    listChallenges(rows, guessColumns(rows, challengeColumns(modules)), context);
+
+  it('entiende una lista con títulos en español', () => {
+    const [first, second] = read([
+      ['Reto', 'Categoría', 'Puntos', 'Nivel', 'Enunciado', 'Respuesta', 'Pistas', 'Etiquetas', 'Unidad'],
+      [
+        'La capital',
+        'Geografía',
+        '1.000',
+        'Fácil',
+        'Primera línea\nSegunda línea',
+        'La Paz | Sucre',
+        'Está en los Andes\nEs muy alta',
+        'mapas, Bolivia',
+        'unidad 1',
+      ],
+      ['El río', '', 'diez', 'imposible', '', 'Beni', '', '', 'Unidad 9'],
+    ]);
+    expect(first).toMatchObject({
+      row: 2,
+      problems: [],
+      challenge: {
+        name: 'La capital',
+        category: 'Geografía',
+        difficulty: 'easy',
+        points: 1000,
+        minPoints: 1000,
+        description: 'Primera línea\nSegunda línea',
+        answers: [
+          { kind: 'exact', value: 'La Paz', tolerant: true },
+          { kind: 'exact', value: 'Sucre', tolerant: true },
+        ],
+        hints: [
+          { content: 'Está en los Andes', cost: 0 },
+          { content: 'Es muy alta', cost: 0 },
+        ],
+        tags: ['mapas', 'Bolivia'],
+        moduleId: modules[0]!.id,
+      },
+    });
+    expect(formErrors(newChallengesSchema, { challenges: [first!.challenge] })).toEqual({});
+    expect(second).toMatchObject({
+      problems: [
+        '«diez» no es un número de puntos',
+        'No se entiende la dificultad «imposible»',
+        'No existe el módulo «Unidad 9»',
+      ],
+      challenge: { category: 'Varios' },
+    });
+  });
+
+  it('entiende las columnas en inglés que exportan otras plataformas', () => {
+    const [challenge] = read([
+      ['name', 'category', 'value', 'description', 'flags', 'tags', 'hints'],
+      ['Warmup', 'crypto', '50', 'Decode it', 'flag{x}', 'easy,rot13', ''],
+    ]);
+    expect(challenge!.challenge).toMatchObject({
+      name: 'Warmup',
+      points: 50,
+      answers: [{ value: 'flag{x}' }],
+      hints: [],
+      tags: ['easy', 'rot13'],
     });
   });
 });

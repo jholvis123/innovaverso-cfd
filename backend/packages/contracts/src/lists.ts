@@ -4,36 +4,93 @@ import { CHECKED, type CustomField, countryOptions, type FieldValues } from './f
 import { normalizeText } from './text.js';
 
 /*
- * Listas de personas que llegan de una hoja de cálculo: un archivo de Excel, un CSV o celdas copiadas.
- * La API las convierte en filas de texto y aquí se decide qué es cada columna. La web usa este código
- * para mostrar cómo queda la lista antes de crear las cuentas.
+ * Listas que llegan de una hoja de cálculo: un archivo de Excel, un CSV o celdas copiadas. La API las
+ * convierte en filas de texto y aquí se decide qué es cada columna. La web usa este código para mostrar
+ * cómo queda la lista antes de crear nada.
  */
 
-/** Lo que puede ser una columna; `field:` va seguido del identificador de un dato propio. */
-export type ListColumn =
-  'ignore' | 'name' | 'surname' | 'username' | 'password' | 'team' | 'division' | `field:${string}`;
+/** Una de las cosas que puede ser una columna. */
+export interface ColumnOption<C extends string = string> {
+  value: C;
+  label: string;
+  /** Títulos con los que se reconoce, sin tildes ni signos. */
+  titles: string[];
+}
 
-export interface ListContext {
+export interface ListShape<C extends string = string> {
+  /** Qué es cada columna; `null` si no se usa. */
+  columns: (C | null)[];
+  /** Primera fila con datos, contando desde 0: antes van los títulos. */
+  firstRow: number;
+}
+
+/** Texto sin tildes, signos ni diferencias de mayúsculas, para comparar lo que se escribe a mano. */
+export const tidy = (text: string): string =>
+  normalizeText(text)
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+
+/**
+ * Propone qué es cada columna. Busca la fila de títulos entre las primeras, porque muchas listas llevan
+ * encima el nombre del colegio o del curso. Sin títulos, la primera columna con letras es lo primero que
+ * se puede elegir: el nombre.
+ */
+export function guessColumns<C extends string>(rows: string[][], options: ColumnOption<C>[]): ListShape<C> {
+  const width = Math.max(0, ...rows.map((row) => row.length));
+  const read = (row: string[]) => {
+    const used = new Set<C>();
+    return Array.from({ length: width }, (_, index): C | null => {
+      const title = tidy(row[index] ?? '');
+      const found = options.find(({ value, titles }) => !used.has(value) && titles.includes(title));
+      if (!title || !found) return null;
+      used.add(found.value);
+      return found.value;
+    });
+  };
+  const known = (columns: (C | null)[]) => columns.filter((column) => column !== null).length;
+  let best: ListShape<C> = { columns: read([]), firstRow: 0 };
+  for (const [index, row] of rows.slice(0, 10).entries()) {
+    const columns = read(row);
+    if (known(columns) > known(best.columns)) best = { columns, firstRow: index + 1 };
+  }
+  if (known(best.columns) === 0) {
+    const letters = (rows[0] ?? []).findIndex((cell) => /\p{L}{2}/u.test(cell));
+    if (letters >= 0) best.columns[letters] = options[0]!.value;
+  }
+  return best;
+}
+
+/** Recorre las filas con datos. Las que no traen nada en las columnas elegidas se saltan. */
+export function readRows<C extends string, T>(
+  rows: string[][],
+  { columns, firstRow }: ListShape<C>,
+  convert: (read: (column: C) => string, row: number) => T,
+): T[] {
+  return rows.flatMap((cells, index) => {
+    if (index < firstRow) return [];
+    const read = (column: C) => (cells[columns.indexOf(column)] ?? '').trim();
+    if (columns.every((column) => column === null || !read(column))) return [];
+    return [convert(read, index + 1)];
+  });
+}
+
+// Personas
+
+/** `field:` va seguido del identificador de un dato propio. */
+export type PersonColumn =
+  'name' | 'surname' | 'username' | 'password' | 'team' | 'division' | `field:${string}`;
+
+export interface PeopleListContext {
   mode: EventMode;
   divisions: readonly Division[];
   fields: readonly CustomField[];
 }
 
-const labels: [ListColumn, string][] = [
-  ['ignore', 'No usar'],
-  ['name', 'Nombre'],
-  ['surname', 'Apellidos'],
-  ['username', 'Usuario'],
-  ['password', 'Contraseña'],
-  ['team', 'Equipo'],
-  ['division', 'División'],
-];
-
-/** Títulos que suelen llevar las listas, sin tildes ni signos. */
-const titles: [ListColumn, string[]][] = [
-  [
-    'name',
-    [
+const personOptions: ColumnOption<PersonColumn>[] = [
+  {
+    value: 'name',
+    label: 'Nombre',
+    titles: [
       'nombre',
       'nombres',
       'nombre completo',
@@ -48,69 +105,41 @@ const titles: [ListColumn, string[]][] = [
       'name',
       'full name',
     ],
-  ],
-  ['surname', ['apellido', 'apellidos', 'last name', 'surname']],
-  ['username', ['usuario', 'user', 'username', 'login', 'cuenta']],
-  ['password', ['contrasena', 'clave', 'password']],
-  ['team', ['equipo', 'grupo', 'team']],
-  ['division', ['division', 'curso', 'area', 'nivel', 'categoria', 'paralelo', 'grado']],
+  },
+  { value: 'surname', label: 'Apellidos', titles: ['apellido', 'apellidos', 'last name', 'surname'] },
+  {
+    value: 'username',
+    label: 'Usuario',
+    titles: ['usuario', 'user', 'username', 'login', 'cuenta'],
+  },
+  { value: 'password', label: 'Contraseña', titles: ['contrasena', 'clave', 'password'] },
+  { value: 'team', label: 'Equipo', titles: ['equipo', 'grupo', 'team'] },
+  {
+    value: 'division',
+    label: 'División',
+    titles: ['division', 'curso', 'area', 'nivel', 'categoria', 'paralelo', 'grado'],
+  },
 ];
 
-const tidy = (text: string) =>
-  normalizeText(text)
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-
 /** Columnas que tienen sentido en este evento, en el orden en que se ofrecen. */
-export function availableColumns(context: ListContext): { value: ListColumn; label: string }[] {
-  const base = labels.filter(
-    ([value]) =>
-      (value !== 'team' || context.mode === 'teams') &&
-      (value !== 'division' || context.divisions.length > 0),
-  );
+export function personColumns(context: PeopleListContext): ColumnOption<PersonColumn>[] {
+  const own = context.fields.map(({ id, label }) => ({
+    value: `field:${id}` as const,
+    label,
+    titles: [tidy(label)],
+  }));
+  const taken = new Set(own.flatMap(({ titles }) => titles));
   return [
-    ...base.map(([value, label]) => ({ value, label })),
-    ...context.fields.map(({ id, label }) => ({ value: `field:${id}` as const, label })),
+    ...personOptions
+      .filter(
+        ({ value }) =>
+          (value !== 'team' || context.mode === 'teams') &&
+          (value !== 'division' || context.divisions.length > 0),
+      )
+      // Si la organización creó un dato llamado «Curso», esa columna es suya.
+      .map((option) => ({ ...option, titles: option.titles.filter((title) => !taken.has(title)) })),
+    ...own,
   ];
-}
-
-export interface ListShape {
-  columns: ListColumn[];
-  /** Primera fila con una persona, contando desde 0: antes van los títulos. */
-  firstRow: number;
-}
-
-/**
- * Propone qué es cada columna. Busca la fila de títulos entre las primeras, porque muchas listas llevan
- * encima el nombre del colegio o del curso. Sin títulos, la primera columna con letras es el nombre.
- */
-export function guessColumns(rows: string[][], context: ListContext): ListShape {
-  const width = Math.max(0, ...rows.map((row) => row.length));
-  const allowed = new Set(availableColumns(context).map(({ value }) => value));
-  const read = (row: string[]) => {
-    const used = new Set<ListColumn>(['ignore']);
-    return Array.from({ length: width }, (_, index): ListColumn => {
-      const title = tidy(row[index] ?? '');
-      const field = title && context.fields.find(({ label }) => tidy(label) === title);
-      const column = field
-        ? (`field:${field.id}` as const)
-        : titles.find(([value, words]) => allowed.has(value) && words.includes(title))?.[0];
-      if (!column || used.has(column)) return 'ignore';
-      used.add(column);
-      return column;
-    });
-  };
-  const known = (columns: ListColumn[]) => columns.filter((column) => column !== 'ignore').length;
-  let best: ListShape = { columns: read([]), firstRow: 0 };
-  for (const [index, row] of rows.slice(0, 10).entries()) {
-    const columns = read(row);
-    if (known(columns) > known(best.columns)) best = { columns, firstRow: index + 1 };
-  }
-  if (known(best.columns) === 0) {
-    const letters = (rows[0] ?? []).findIndex((cell) => /\p{L}{2}/u.test(cell));
-    if (letters >= 0) best.columns[letters] = 'name';
-  }
-  return best;
 }
 
 export interface ListedPerson {
@@ -121,17 +150,13 @@ export interface ListedPerson {
   problems: string[];
 }
 
-/** Convierte las filas en personas. Las que no traen nada en las columnas elegidas se saltan. */
 export function listPeople(
   rows: string[][],
-  { columns, firstRow }: ListShape,
-  context: ListContext,
+  shape: ListShape<PersonColumn>,
+  context: PeopleListContext,
 ): ListedPerson[] {
-  return rows.flatMap((cells, index): ListedPerson[] => {
-    if (index < firstRow) return [];
-    const read = (column: ListColumn) => (cells[columns.indexOf(column)] ?? '').trim().replace(/\s+/g, ' ');
-    if (columns.every((column) => column === 'ignore' || !read(column))) return [];
-
+  return readRows(rows, shape, (readCell, row): ListedPerson => {
+    const read = (column: PersonColumn) => readCell(column).replace(/\s+/g, ' ');
     const problems: string[] = [];
     const division = read('division');
     const found = context.divisions.find(({ name }) => tidy(name) === tidy(division));
@@ -144,20 +169,18 @@ export function listPeople(
       else if (value) details[field.id] = value;
     }
     const [username, password, team] = [read('username'), read('password'), read('team')];
-    return [
-      {
-        row: index + 1,
-        problems,
-        person: {
-          displayName: [read('name'), read('surname')].filter(Boolean).join(' '),
-          ...(username && { username }),
-          ...(password && { password }),
-          ...(team && { team }),
-          ...(found && { divisionId: found.id }),
-          ...(Object.keys(details).length > 0 && { details }),
-        },
+    return {
+      row,
+      problems,
+      person: {
+        displayName: [read('name'), read('surname')].filter(Boolean).join(' '),
+        ...(username && { username }),
+        ...(password && { password }),
+        ...(team && { team }),
+        ...(found && { divisionId: found.id }),
+        ...(Object.keys(details).length > 0 && { details }),
       },
-    ];
+    };
   });
 }
 

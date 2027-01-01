@@ -9,7 +9,8 @@ import {
   type TeamDetail,
 } from '@innovaverso/contracts';
 import { Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, lte, type SQL, sql } from 'drizzle-orm';
+import { canOpen, isPublished } from '../challenges/visibility.js';
 import { type OrgContext, staff, type TeamRow } from '../core/context.js';
 import { Database, type Tx } from '../core/database.js';
 import { badField, conflict, forbidden, notFound } from '../core/errors.js';
@@ -109,17 +110,15 @@ export class TeamsService {
       const isListed = row && !row.member.blocked && !row.team?.hidden && !row.team?.banned;
       if (!row || !(isListed || live)) throw notFound('Esa persona ya no está disponible.');
       const { challenges: values } = await this.scoreboard.score(ctx, live);
-      const solved = await this.solved(tx, values, eq(solves.membershipId, row.member.id), {
-        eventId: ctx.event.id,
-        until: live ? null : frozenAt(ctx.event),
-      });
+      const until = live ? null : frozenAt(ctx.event);
+      const solved = await this.solved(tx, ctx, values, eq(solves.membershipId, row.member.id), until);
       return {
         id,
         name: row.member.displayName,
         team: row.team && { id: row.team.id, name: row.team.name },
         facts: publicFacts(ctx.fields.person, row.member.details),
-        solves: solved.map(({ by: _, ...solve }) => solve),
-        points: solved.reduce((total, solve) => total + solve.points, 0),
+        ...solved,
+        solves: solved.solves.map(({ by: _, ...solve }) => solve),
       };
     });
   }
@@ -352,6 +351,7 @@ export class TeamsService {
       .from(awards)
       .where(eq(awards.teamId, team.id))
       .orderBy(desc(awards.createdAt));
+    const own = await this.solved(tx, ctx, values.challenges, eq(solves.teamId, team.id), until);
     return {
       id: team.id,
       name: team.name,
@@ -365,20 +365,20 @@ export class TeamsService {
           ? publicFacts(ctx.fields.person, people[0]?.details ?? {})
           : publicFacts(ctx.fields.team, team.details),
       people: people.map(({ details: _, ...person }) => person),
-      solves: await this.solved(tx, values.challenges, eq(solves.teamId, team.id), {
-        eventId: ctx.event.id,
-        until,
-      }),
+      solves: own.solves,
+      otherSolves: own.otherSolves,
       awards: extra.filter((award) => !until || award.createdAt <= until).map(awardView),
     };
   }
 
+  /** Lo que resolvió alguien. De los retos que quien pregunta no ve, solo se dice cuántos son. */
   private async solved(
     tx: Tx,
+    ctx: OrgContext,
     values: Score['challenges'],
-    who: ReturnType<typeof eq>,
-    { eventId, until }: { eventId: string; until: Date | null },
-  ) {
+    who: SQL,
+    until: Date | null,
+  ): Promise<Pick<TeamDetail, 'solves' | 'otherSolves' | 'points'>> {
     const rows = await tx
       .select({
         challengeId: challenges.id,
@@ -386,19 +386,31 @@ export class TeamsService {
         category: challenges.category,
         at: solves.createdAt,
         by: memberships.displayName,
+        isOpen: sql<boolean>`${canOpen(ctx) ?? sql`true`}`,
       })
       .from(solves)
       .innerJoin(challenges, eq(challenges.id, solves.challengeId))
       .innerJoin(memberships, eq(memberships.id, solves.membershipId))
-      .where(and(eq(solves.eventId, eventId), who, eq(challenges.state, 'visible')))
+      .where(
+        and(
+          eq(solves.eventId, ctx.event.id),
+          who,
+          isPublished,
+          until ? lte(solves.createdAt, until) : undefined,
+        ),
+      )
       .orderBy(desc(solves.createdAt));
-    return rows
-      .filter((row) => !until || row.at <= until)
-      .map((row) => ({
+    const pointsOf = (id: string) => values.get(id)?.points ?? 0;
+    const open = rows.filter((row) => row.isOpen);
+    return {
+      solves: open.map(({ isOpen: _, ...row }) => ({
         ...row,
-        points: values.get(row.challengeId)?.points ?? 0,
+        points: pointsOf(row.challengeId),
         at: row.at.toISOString(),
-      }));
+      })),
+      otherSolves: rows.length - open.length,
+      points: rows.reduce((total, row) => total + pointsOf(row.challengeId), 0),
+    };
   }
 }
 

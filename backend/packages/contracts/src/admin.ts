@@ -6,10 +6,21 @@ import type {
   ChallengeKind,
   ChallengeState,
   Difficulty,
+  RatingCount,
   Scoring,
+  SolutionTime,
+  SolveRule,
+  SubmissionResult,
 } from './challenges.js';
-import { answerRuleSchema, CHALLENGE_STATES, submitAnswerSchema } from './challenges.js';
-import { dateSchema, idSchema, lineSchema, pageQuerySchema, textSchema } from './common.js';
+import {
+  answerRuleSchema,
+  CHALLENGE_STATES,
+  challengeInputSchema,
+  DIFFICULTIES,
+  SUBMISSION_RESULTS,
+  submitAnswerSchema,
+} from './challenges.js';
+import { dateSchema, idSchema, lineSchema, pageQuerySchema, pointsSchema, textSchema } from './common.js';
 import type { Division, EventMode, EventPhase, EventSummary, Registration } from './events.js';
 import { type FieldValues, fieldValuesSchema } from './fields.js';
 import type { UploadedSite } from './sites.js';
@@ -62,9 +73,35 @@ export interface AdminChallengeRow {
   state: ChallengeState;
   scoring: Scoring;
   kind: ChallengeKind;
+  moduleId: string | null;
+  publishAt: string | null;
+  /** Puesto que eligió la organización. Los que no tienen van al final, en el orden automático. */
+  position: number | null;
+  tags: string[];
+  topics: string[];
   solves: number;
+  /** Equipos del marcador que pueden verlo: los de su división, si el módulo es solo para algunas. */
+  audience: number;
   /** Respuestas enviadas, correctas o no. */
   attempts: number;
+  /** Notas internas que tiene. */
+  notes: number;
+}
+
+/** Nota entre quienes organizan. Los participantes no la ven. */
+export interface ChallengeNote {
+  id: string;
+  who: string;
+  body: string;
+  at: string;
+  /** La escribió quien pregunta. */
+  mine: boolean;
+}
+export const noteSchema = z.object({ body: textSchema(4000).min(1, 'Escribe la nota') });
+
+/** Lo que opinan del reto quienes lo resolvieron. */
+export interface ChallengeRatings extends RatingCount {
+  comments: { who: string; positive: boolean; comment: string; at: string }[];
 }
 
 export interface AdminChallenge {
@@ -85,16 +122,50 @@ export interface AdminChallenge {
   template: WebTemplateId | null;
   templateConfig: WebTemplateConfig | null;
   answers: AnswerRule[];
-  hints: { id: string; content: string; cost: number }[];
+  solveRule: SolveRule;
+  hints: { id: string; title: string; content: string; cost: number }[];
+  hintsInOrder: boolean;
   requires: string[];
+  moduleId: string | null;
+  publishAt: string | null;
+  nextId: string | null;
+  solution: string;
+  solutionTime: SolutionTime;
+  tags: string[];
+  topics: string[];
+  credit: string;
   files: ChallengeFile[];
   solves: number;
+  notes: ChallengeNote[];
+  ratings: ChallengeRatings;
 }
 
-export const challengeStatesSchema = z.object({
-  ids: z.array(idSchema).min(1, 'Elige al menos un reto').max(200),
-  state: z.enum(CHALLENGE_STATES),
+const maxChallenges = 200;
+export const challengeIdsSchema = z.object({
+  ids: z.array(idSchema).min(1, 'Elige al menos un reto').max(maxChallenges),
 });
+/** Cambia lo mismo en varios retos; lo que no viene se queda como está. */
+export const challengesUpdateSchema = challengeIdsSchema.extend({
+  state: z.enum(CHALLENGE_STATES).optional(),
+  category: lineSchema(2, 40).optional(),
+  difficulty: z.enum(DIFFICULTIES).optional(),
+  points: pointsSchema.optional(),
+  moduleId: idSchema.nullable().optional(),
+  publishAt: dateSchema.nullable().optional(),
+});
+export type ChallengesUpdate = z.input<typeof challengesUpdateSchema>;
+
+/** Los retos en el orden en que aparecen; con la lista vacía vuelve el orden automático. */
+export const challengeOrderSchema = z.object({ ids: z.array(idSchema).max(1000) });
+
+/** Retos que llegan de una lista. */
+export const newChallengesSchema = z.object({
+  challenges: z
+    .array(challengeInputSchema)
+    .min(1, 'Añade al menos un reto')
+    .max(maxChallenges, `Añade como máximo ${maxChallenges} retos a la vez`),
+});
+export type NewChallengesInput = z.input<typeof newChallengesSchema>;
 
 // Probar un reto mientras se escribe, aunque todavía no esté guardado
 
@@ -125,7 +196,7 @@ export interface AnswerTest {
 // Envíos
 
 export const submissionQuerySchema = pageQuerySchema.extend({
-  result: z.enum(['all', 'correct', 'incorrect']).default('all'),
+  result: z.enum(['all', ...SUBMISSION_RESULTS]).default('all'),
   challengeId: idSchema.optional(),
   teamId: idSchema.optional(),
 });
@@ -137,10 +208,23 @@ export interface SubmissionRow {
   person: string;
   challenge: { id: string; name: string };
   answer: string;
-  correct: boolean;
+  result: SubmissionResult;
+  /** Quién decidió el resultado a mano; `null` si fue automático. */
+  reviewer: string | null;
   /** Es la respuesta que se entregó a otro equipo. */
   sharedFrom: string | null;
 }
+
+/**
+ * Lo que decide la organización sobre una respuesta: darla por buena o anularla, como si no se hubiera
+ * enviado. `null` quita la decisión y vuelve el resultado automático.
+ */
+export const VERDICTS = ['accepted', 'annulled'] as const;
+export type Verdict = (typeof VERDICTS)[number];
+export const submissionReviewSchema = z.object({
+  ids: z.array(idSchema).min(1, 'Elige al menos un envío').max(200),
+  verdict: z.enum(VERDICTS).nullable(),
+});
 
 // Personas
 
@@ -379,23 +463,59 @@ export type CopyEvent = z.output<typeof copyEventSchema>;
 
 // Informes
 
+/** Solo cuenta los equipos que aparecen en el marcador y los retos que ya se publicaron. */
 export interface Report {
+  teams: number;
+  /** Puntos de cada equipo, de más a menos. */
+  points: number[];
   challenges: {
     id: string;
     name: string;
     category: string;
     difficulty: Difficulty;
+    /** Lo que vale ahora. */
+    points: number;
+    /** Equipos que pueden verlo: un módulo puede ser solo para algunas divisiones. */
+    audience: number;
     solves: number;
     /** Equipos que enviaron al menos una respuesta. */
     tried: number;
+    /** Respuestas recibidas, sin las anuladas. */
     attempts: number;
+    wrong: number;
     /** Minutos entre el inicio del evento y el primer acierto. */
     firstSolveMinutes: number | null;
   }[];
   divisions: { name: string; teams: number; averagePoints: number; averageSolves: number }[];
-  /** Porcentaje de aciertos posibles que se lograron en cada categoría. */
-  categories: { name: string; challenges: number; solvedShare: number }[];
-  teams: number;
+  categories: ReportGroup[];
+  /** Lo que enseñan los retos, según los temas que les puso la organización. */
+  topics: ReportGroup[];
+}
+
+export interface ReportGroup {
+  name: string;
+  challenges: number;
+  /** Porcentaje de los aciertos posibles que se lograron. */
+  solvedShare: number;
+}
+
+export const matrixQuerySchema = z.object({ division: idSchema.optional() });
+
+/** Lo resolvió, respondió sin acertar, no respondió, o no es un reto para su división. */
+export type MatrixResult = 'solved' | 'tried' | 'none' | 'closed';
+
+/** Quién resolvió qué. */
+export interface SolveMatrix {
+  challenges: { id: string; name: string; category: string; points: number }[];
+  /** Los primeros del marcador. Los resultados van en el orden de los retos. */
+  teams: {
+    id: string;
+    name: string;
+    divisionId: string | null;
+    points: number;
+    results: MatrixResult[];
+  }[];
+  total: number;
 }
 
 // Registro de cambios

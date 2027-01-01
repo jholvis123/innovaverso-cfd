@@ -9,10 +9,17 @@ import {
   type ChallengeDetail,
   type ChallengeFile,
   type ChallengeHint,
+  type ChallengeNote,
   type ChallengeSolve,
+  challengeIdsSchema,
   challengeInputSchema,
-  challengeStatesSchema,
+  challengeOrderSchema,
+  challengesUpdateSchema,
   idSchema,
+  newChallengesSchema,
+  noteSchema,
+  type OwnSubmission,
+  ratingSchema,
   submitAnswerSchema,
   type TestCopyData,
   testCopySchema,
@@ -25,6 +32,7 @@ import {
   Get,
   HttpCode,
   Param,
+  Patch,
   Post,
   Put,
   type StreamableFile,
@@ -66,6 +74,12 @@ export class ChallengesController {
     return this.challenges.solvesOf(ctx, challenge);
   }
 
+  /** Lo que el propio equipo ya respondió. */
+  @Get('challenges/:id/submissions')
+  submissions(@Org() ctx: OrgContext, @Param('id', id) challenge: string): Promise<OwnSubmission[]> {
+    return this.challenges.submissionsOf(ctx, challenge);
+  }
+
   @Post('challenges/:id/answer')
   @HttpCode(200)
   submit(
@@ -84,6 +98,16 @@ export class ChallengesController {
     @Param('hint', id) hint: string,
   ): Promise<ChallengeHint> {
     return this.challenges.unlockHint(ctx, challenge, hint);
+  }
+
+  @Put('challenges/:id/rating')
+  @HttpCode(204)
+  rate(
+    @Org() ctx: OrgContext,
+    @Param('id', id) challenge: string,
+    @Body({ schema: ratingSchema }) body: z.output<typeof ratingSchema>,
+  ): Promise<void> {
+    return this.challenges.rate(ctx, challenge, body);
   }
 
   /** Abre la copia web del equipo. */
@@ -126,13 +150,40 @@ export class AdminChallengesController {
     return this.challenges.create(ctx, body);
   }
 
-  @Post('state')
+  @Patch()
   @HttpCode(204)
-  setState(
+  updateMany(
     @Org() ctx: OrgContext,
-    @Body({ schema: challengeStatesSchema }) body: z.output<typeof challengeStatesSchema>,
+    @Body({ schema: challengesUpdateSchema }) { ids, ...changes }: z.output<typeof challengesUpdateSchema>,
   ): Promise<void> {
-    return this.challenges.setState(ctx, body.ids, body.state);
+    return this.challenges.updateMany(ctx, ids, changes);
+  }
+
+  @Post('delete')
+  @HttpCode(204)
+  removeMany(
+    @Org() ctx: OrgContext,
+    @Body({ schema: challengeIdsSchema }) body: z.output<typeof challengeIdsSchema>,
+  ): Promise<void> {
+    return this.challenges.remove(ctx, body.ids);
+  }
+
+  @Post('import')
+  @HttpCode(204)
+  createMany(
+    @Org() ctx: OrgContext,
+    @Body({ schema: newChallengesSchema }) body: z.output<typeof newChallengesSchema>,
+  ): Promise<void> {
+    return this.challenges.createMany(ctx, body.challenges);
+  }
+
+  @Put('order')
+  @HttpCode(204)
+  setOrder(
+    @Org() ctx: OrgContext,
+    @Body({ schema: challengeOrderSchema }) body: z.output<typeof challengeOrderSchema>,
+  ): Promise<void> {
+    return this.challenges.setOrder(ctx, body.ids);
   }
 
   @Post('test')
@@ -168,7 +219,26 @@ export class AdminChallengesController {
   @Delete(':id')
   @HttpCode(204)
   remove(@Org() ctx: OrgContext, @Param('id', id) challenge: string): Promise<void> {
-    return this.challenges.remove(ctx, challenge);
+    return this.challenges.remove(ctx, [challenge]);
+  }
+
+  @Post(':id/notes')
+  addNote(
+    @Org() ctx: OrgContext,
+    @Param('id', id) challenge: string,
+    @Body({ schema: noteSchema }) body: z.output<typeof noteSchema>,
+  ): Promise<ChallengeNote> {
+    return this.challenges.addNote(ctx, challenge, body.body);
+  }
+
+  @Delete(':id/notes/:note')
+  @HttpCode(204)
+  removeNote(
+    @Org() ctx: OrgContext,
+    @Param('id', id) challenge: string,
+    @Param('note', id) note: string,
+  ): Promise<void> {
+    return this.challenges.removeNote(ctx, challenge, note);
   }
 
   @Post(':id/files')

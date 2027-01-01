@@ -126,6 +126,7 @@ describe('ficha pública de una persona', () => {
       facts: [],
       points: 50,
       solves: [{ challengeId: one, name: 'Primero', category: 'Varios', points: 50, at: expect.any(String) }],
+      otherSolves: 0,
     });
     await org.changeEvent({ freezeAt: new Date(Date.now() - 30_000).toISOString() });
     expect((await profile(caro)).solves).toEqual([]);

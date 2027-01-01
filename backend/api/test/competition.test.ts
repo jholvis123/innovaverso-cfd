@@ -69,7 +69,7 @@ describe('responder', () => {
     for (let index = 0; index < 10; index++) ok(await answer(org, ana, challenge, `flag{${index}}`));
     const blocked = errorOf(await answer(org, ana, challenge));
     expect(blocked).toMatchObject({ status: 429, code: 'too_many' });
-    expect(blocked.message).toMatch(/^Tu equipo falló 10 veces en un minuto\. Espera \d+ segundos/);
+    expect(blocked.message).toMatch(/^Fallaste 10 veces en un minuto\. Espera \d+ segundos/);
   });
 
   it('acepta patrones y tolerancia de tildes y mayúsculas solo donde se pidió', async () => {
@@ -246,7 +246,7 @@ describe('puntos y marcador', () => {
     const open = () => ana.post(org.path(`/challenges/${second}/hints/${hint!.id}`));
     expect(errorOf(await open())).toMatchObject({
       code: 'not_enough_points',
-      message: 'Esta pista cuesta 30 puntos y tu equipo tiene 0.',
+      message: 'Esta pista cuesta 30 puntos y tienes 0.',
     });
     ok(await answer(org, ana, first));
     const opened = await Promise.all([open(), open(), open()]);
@@ -261,7 +261,7 @@ describe('puntos y marcador', () => {
     const ana = await org.join('Ana');
     ok(await answer(org, ana, challenge));
     const setState = (state: string) =>
-      org.owner.post(org.path('/admin/challenges/state'), { ids: [challenge], state });
+      org.owner.patch(org.path('/admin/challenges'), { ids: [challenge], state });
     ok(await setState('hidden'));
     expect(await table(org)).toEqual([['Ana', 0, null]]);
     ok(await setState('visible'));

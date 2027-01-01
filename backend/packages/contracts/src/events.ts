@@ -28,6 +28,15 @@ export const eventPhaseLabels: Record<EventPhase, string> = {
   ended: 'Terminado',
 };
 
+/** Qué pasa con las opiniones de quienes resolvieron un reto. */
+export const RATING_MODES = ['off', 'private', 'public'] as const;
+export type RatingMode = (typeof RATING_MODES)[number];
+export const ratingModeLabels: Record<RatingMode, string> = {
+  off: 'No se piden',
+  private: 'Solo las ve la organización',
+  public: 'El total se ve en cada reto',
+};
+
 type EventClock = { startsAt: Date | string; endsAt: Date | string; paused: boolean };
 
 export function eventPhase(event: EventClock, now: Date = new Date()): EventPhase {
@@ -117,6 +126,16 @@ export const eventSettingsSchema = eventFields
     freezeAt: dateSchema.nullable(),
     /** El marcador se puede ver sin entrar. */
     publicScoreboard: z.boolean(),
+    /** Cada equipo puede ver las respuestas que ya envió. */
+    showSubmissions: z.boolean(),
+    /** Minutos que espera un equipo que gastó sus intentos; `null`: ya no puede responder. */
+    retryMinutes: z
+      .number('Escribe un número')
+      .int('Usa un número entero')
+      .min(1, 'Usa al menos 1 minuto')
+      .max(10_080, 'Usa como máximo 10.080 minutos, que son 7 días')
+      .nullable(),
+    ratings: z.enum(RATING_MODES),
     /** Lo que va antes de las llaves: `flag` → `flag{...}`. */
     answerPrefix: z
       .string()
@@ -154,6 +173,9 @@ export interface EventSummary {
   endsAt: string;
   freezeAt: string | null;
   phase: EventPhase;
+  showSubmissions: boolean;
+  retryMinutes: number | null;
+  ratings: RatingMode;
   answerPrefix: string;
   publicScoreboard: boolean;
   divisions: Division[];

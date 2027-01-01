@@ -7,11 +7,18 @@ import { Subject } from 'rxjs';
 import { Config } from './config.js';
 import { Database, type Tx } from './database.js';
 
-export interface LiveEnvelope {
-  orgId: string;
-  message: LiveMessage;
+interface Audience {
   /** Equipo que provocó el aviso: lo recibe aunque el marcador esté congelado. */
   teamId?: string | undefined;
+  /** Es algo que solo le importa a ese equipo. */
+  teamOnly?: boolean;
+  /** Divisiones que pueden ver el reto del que habla; sin lista, todas. */
+  divisionIds?: string[] | null;
+}
+
+export interface LiveEnvelope extends Audience {
+  orgId: string;
+  message: LiveMessage;
 }
 
 /**
@@ -43,8 +50,8 @@ export class LiveBus implements OnModuleInit, OnApplicationShutdown {
     await this.client?.end();
   }
 
-  async publish(tx: Tx, orgId: string, message: LiveMessage, teamId?: string): Promise<void> {
-    const envelope: LiveEnvelope = { orgId, message, teamId };
+  async publish(tx: Tx, orgId: string, message: LiveMessage, audience: Audience = {}): Promise<void> {
+    const envelope: LiveEnvelope = { orgId, message, ...audience };
     await tx.execute(sql`select pg_notify('live', ${JSON.stringify({ ...envelope, source: this.source })})`);
     this.db.afterCommit(tx, () => this.subject.next(envelope));
   }

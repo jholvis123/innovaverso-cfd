@@ -82,6 +82,42 @@ describe('avisos en vivo', () => {
     await Promise.all(streams.map((stream) => stream.close()));
   });
 
+  it('de un reto que no es para su división solo avisan de que cambiaron los puntos', async () => {
+    const org = await api.createOrganization({
+      event: { ...newOrganization().event, divisions: ['A', 'B'] },
+    });
+    const [a, b] = ok(await org.owner.get(org.path())).event.divisions;
+    const modules = [{ name: 'Solo A', description: '', divisionIds: [a.id] }];
+    ok(await org.owner.put(org.path('/admin/modules'), { modules }));
+    const [module] = ok(await org.owner.get(org.path('/admin/modules')));
+    const challenge = await org.addChallenge({ name: 'Reservado', moduleId: module.id });
+    const [ana, caro, beto] = [
+      await org.join('Ana', { divisionId: a.id }),
+      await org.join('Caro', { divisionId: a.id }),
+      await org.join('Beto', { divisionId: b.id }),
+    ];
+    const streams = [await listen(org, caro), await listen(org, beto)];
+    ok(await answer(org, ana, challenge));
+    await settle();
+    expect(streams.map((stream) => stream.types())).toEqual([['solve'], ['scoreboard']]);
+    expect(JSON.stringify(streams[1]!.messages)).not.toContain('Reservado');
+    await Promise.all(streams.map((stream) => stream.close()));
+  });
+
+  it('una respuesta parcial solo se le cuenta al propio equipo', async () => {
+    const org = await api.createOrganization();
+    const challenge = await org.addChallenge({
+      solveRule: 'all',
+      answers: ['uno', 'dos'].map((value) => ({ kind: 'exact', value, tolerant: false })),
+    });
+    const [ana, beto] = [await org.join('Ana'), await org.join('Beto')];
+    const streams = [await listen(org, ana), await listen(org, beto)];
+    ok(await answer(org, ana, challenge, 'uno'));
+    await settle();
+    expect(streams.map((stream) => stream.types())).toEqual([['scoreboard'], []]);
+    await Promise.all(streams.map((stream) => stream.close()));
+  });
+
   it('con mucha gente conectada, el plazo para volver a preguntar crece; para el propio equipo no', async () => {
     const org = await api.createOrganization();
     const challenge = await org.addChallenge();
@@ -167,6 +203,54 @@ describe('eventos', () => {
     expect(await (await org.owner.fetch('GET', original.files[0].url.replace('/api/v1', ''))).text()).toBe(
       'contenido',
     );
+  });
+
+  it('un evento nuevo copia también los módulos, el orden, las notas y las horas programadas', async () => {
+    const org = await api.createOrganization({
+      event: { ...newOrganization().event, divisions: ['A', 'B'] },
+    });
+    const [division] = ok(await org.owner.get(org.path())).event.divisions;
+    const modules = [{ name: 'Unidad 1', description: 'Lo básico', divisionIds: [division.id] }];
+    ok(await org.owner.put(org.path('/admin/modules'), { modules }));
+    const [module] = ok(await org.owner.get(org.path('/admin/modules')));
+    const [second, first] = [await org.addChallenge({ name: 'Segundo' }), await org.addChallenge()];
+    const startsAt = new Date(ok(await org.owner.get(org.path('/admin/event'))).startsAt).getTime();
+    ok(
+      await org.owner.put(
+        org.path(`/admin/challenges/${first}`),
+        newChallenge({
+          name: 'Primero',
+          moduleId: module.id,
+          nextId: second,
+          publishAt: new Date(startsAt + 30 * 60_000).toISOString(),
+        }),
+      ),
+    );
+    ok(await org.owner.put(org.path('/admin/challenges/order'), { ids: [first, second] }));
+    ok(await org.owner.post(org.path(`/admin/challenges/${first}/notes`), { body: 'Revisar' }));
+    const newStart = Date.now() + 24 * 60 * 60_000;
+    ok(
+      await org.owner.post(org.path('/admin/events'), {
+        name: 'Segunda edición',
+        startsAt: new Date(newStart).toISOString(),
+        endsAt: inMinutes(48 * 60),
+        copyChallenges: true,
+      }),
+    );
+    const divisions = ok(await org.owner.get(org.path())).event.divisions;
+    const copiedModules = ok(await org.owner.get(org.path('/admin/modules')));
+    expect(copiedModules).toEqual([
+      { id: expect.any(String), name: 'Unidad 1', description: 'Lo básico', divisionIds: [divisions[0].id] },
+    ]);
+    const rows = ok(await org.owner.get(org.path('/admin/challenges')));
+    expect(rows.map((row: { name: string }) => row.name)).toEqual(['Primero', 'Segundo']);
+    const copy = ok(await org.owner.get(org.path(`/admin/challenges/${rows[0].id}`)));
+    expect(copy).toMatchObject({
+      moduleId: copiedModules[0].id,
+      nextId: rows[1].id,
+      publishAt: new Date(newStart + 30 * 60_000).toISOString(),
+      notes: [{ body: 'Revisar' }],
+    });
   });
 
   it('cambia las divisiones sin perder los equipos', async () => {
@@ -340,7 +424,7 @@ describe('resumen e informes', () => {
     });
     expect(overview.rhythm.length).toBeLessThanOrEqual(14);
     expect(overview.rhythm.at(-1)).toMatchObject({ correct: 1, incorrect: 1 });
-    expect(overview.latest.map((row) => row.correct)).toEqual([true, false]);
+    expect(overview.latest.map((row) => row.result)).toEqual(['correct', 'incorrect']);
     expect(overview.changes[0]!.what).toContain('publicó el reto');
     expect(ok(await org.owner.get(org.path('/admin/report')))).toMatchObject({
       teams: 1,

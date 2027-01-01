@@ -1,4 +1,4 @@
-import type { LiveNotice, Scoreboard } from '@innovaverso/contracts';
+import type { LiveMessage, LiveNotice, Scoreboard } from '@innovaverso/contracts';
 import { Controller, Get, type MessageEvent, Query, Sse } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
@@ -58,12 +58,12 @@ export class ScoreboardController {
     requireAudience(ctx);
     const messages = this.live.messages.pipe(
       filter((envelope) => envelope.orgId === ctx.org.id),
-      concatMap(async (envelope) => ((await this.canSee(ctx, envelope)) ? envelope : null)),
-      filter((envelope) => envelope !== null),
-      map(({ message, teamId }): MessageEvent => {
-        const notice: LiveNotice = { ...message, within: this.within(ctx, teamId) };
-        return { data: notice };
+      concatMap(async (envelope): Promise<LiveNotice | null> => {
+        const message = await this.messageFor(ctx, envelope);
+        return message && { ...message, within: this.within(ctx, envelope.teamId) };
       }),
+      filter((notice) => notice !== null),
+      map((data): MessageEvent => ({ data })),
     );
     // Un latido frecuente evita que los servidores intermedios cierren una conexión callada.
     const heartbeat = interval(25_000).pipe(map((): MessageEvent => ({ type: 'ping', data: '' })));
@@ -91,12 +91,22 @@ export class ScoreboardController {
     return Math.min(Math.max(viewers * waitPerViewer, shortestWait), longestWait);
   }
 
-  /** Con el marcador congelado no se avisa de los aciertos ajenos: adelantarían el resultado. */
-  private async canSee(ctx: OrgContext, { message, teamId }: LiveEnvelope): Promise<boolean> {
-    if (message.type !== 'scoreboard' && message.type !== 'solve') return true;
-    if (staff(ctx) || (teamId && teamId === ctx.participant?.team?.id)) return true;
+  /**
+   * Lo que se le cuenta a esta persona. Con el marcador congelado, nada de los aciertos ajenos:
+   * adelantarían el resultado. Si el reto no es para su división, solo que los puntos cambiaron.
+   */
+  private async messageFor(
+    ctx: OrgContext,
+    { message, teamId, teamOnly, divisionIds }: LiveEnvelope,
+  ): Promise<LiveMessage | null> {
+    if (message.type !== 'scoreboard' && message.type !== 'solve') return message;
+    const team = ctx.participant?.team;
+    if (staff(ctx) || (teamId && teamId === team?.id)) return message;
+    if (teamOnly) return null;
     const state = await this.directory.find(ctx.org.slug);
-    return !!state && !frozenAt(state.event);
+    if (!state || frozenAt(state.event)) return null;
+    const isForThem = !divisionIds || (team?.divisionId && divisionIds.includes(team.divisionId));
+    return isForThem ? message : { type: 'scoreboard' };
   }
 }
 

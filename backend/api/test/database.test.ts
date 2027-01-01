@@ -143,42 +143,90 @@ describe('actualizar una plataforma que ya tenía datos', () => {
   const folder = mkdtempSync(join(tmpdir(), 'innovaverso-cambios-'));
   afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
-  it('cada reto conserva lo suyo y recibe su tipo', async () => {
+  /** Comienzo de una consulta que crea una organización con un evento. */
+  const withEvent = `
+    with org as (
+      insert into organizations (slug, name, kind, accent, theme, time_zone)
+      values ('antes', 'Antes', 'school', 'violet', 'dark', 'America/La_Paz') returning id
+    ), event as (
+      insert into events (org_id, name, mode, registration, join_code, starts_at, ends_at, is_current)
+      select id, 'Evento', 'teams', 'code', 'ABCD', now(), now() + interval '1 day', true from org
+      returning id, org_id
+    )`;
+
+  /** Una base con las primeras migraciones, para llenarla y ponerla al día. */
+  async function upgrade<T>(
+    versions: number,
+    fill: string,
+    check: (client: pg.Client) => Promise<T>,
+  ): Promise<T> {
     useTestServer();
     const database = await createTemporaryDatabase();
     const client = new pg.Client({ connectionString: database.ownerUrl });
     await client.connect();
     try {
-      // La base tal como la dejó la primera versión.
       cpSync(fileURLToPath(new URL('../migrations', import.meta.url)), folder, { recursive: true });
       const journal = join(folder, 'meta/_journal.json');
       const { entries, ...rest } = JSON.parse(readFileSync(journal, 'utf8'));
-      writeFileSync(journal, JSON.stringify({ ...rest, entries: entries.slice(0, 1) }));
+      writeFileSync(journal, JSON.stringify({ ...rest, entries: entries.slice(0, versions) }));
       await runMigrations(drizzle(client), { migrationsFolder: folder });
-      await client.query(`
-        with org as (
-          insert into organizations (slug, name, kind, accent, theme, time_zone)
-          values ('antes', 'Antes', 'school', 'violet', 'dark', 'America/La_Paz') returning id
-        ), event as (
-          insert into events (org_id, name, mode, registration, join_code, starts_at, ends_at, is_current)
-          select id, 'Evento', 'teams', 'code', 'ABCD', now(), now() + interval '1 day', true from org
-          returning id, org_id
-        )
-        insert into challenges (org_id, event_id, name, category, difficulty, points, min_points, template, connection_info)
-        select org_id, event.id, reto.name, 'Web', 'easy', 100, 50, reto.template, reto.info
-        from event, (values ('uno', null, ''), ('dos', 'cookies', ''), ('tres', null, 'nc servidor 1234')) reto (name, template, info)`);
+      await client.query(fill);
       await migrate(database.ownerUrl, database.appRole);
-      const { rows } = await client.query(
-        'select name, kind, template, connection_info from challenges order by name',
-      );
-      expect(rows).toEqual([
-        { name: 'dos', kind: 'template', template: 'cookies', connection_info: '' },
-        { name: 'tres', kind: 'server', template: null, connection_info: 'nc servidor 1234' },
-        { name: 'uno', kind: 'question', template: null, connection_info: '' },
-      ]);
+      return await check(client);
     } finally {
       await client.end();
       await database.drop();
     }
+  }
+
+  it('cada reto conserva lo suyo y recibe su tipo', async () => {
+    const rows = await upgrade(
+      1,
+      `${withEvent}
+        insert into challenges (org_id, event_id, name, category, difficulty, points, min_points, template, connection_info)
+        select org_id, event.id, reto.name, 'Web', 'easy', 100, 50, reto.template, reto.info
+        from event, (values ('uno', null, ''), ('dos', 'cookies', ''), ('tres', null, 'nc servidor 1234')) reto (name, template, info)`,
+      async (client) =>
+        (await client.query('select name, kind, template, connection_info from challenges order by name'))
+          .rows,
+    );
+    expect(rows).toEqual([
+      { name: 'dos', kind: 'template', template: 'cookies', connection_info: '' },
+      { name: 'tres', kind: 'server', template: null, connection_info: 'nc servidor 1234' },
+      { name: 'uno', kind: 'question', template: null, connection_info: '' },
+    ]);
+  });
+
+  it('una respuesta que se dio por buena antes queda anotada como corregida a mano', async () => {
+    const rows = await upgrade(
+      3,
+      `${withEvent}, person as (
+        insert into users (name, email) values ('Ana', 'ana@antes.test') returning id
+      ), member as (
+        insert into memberships (org_id, user_id, role, display_name)
+        select org.id, person.id, 'player', 'Ana' from org, person returning id, org_id
+      ), team as (
+        insert into teams (org_id, event_id, name, join_code)
+        select org_id, id, 'Ana', 'ABCD' from event returning id, org_id, event_id
+      ), reto as (
+        insert into challenges (org_id, event_id, name, category, difficulty, points, min_points, kind)
+        select org_id, id, nombre, 'Web', 'easy', 100, 50, 'question'
+        from event, unnest(array['uno', 'dos']) nombre returning id, name
+      ), sent as (
+        insert into submissions (org_id, event_id, challenge_id, team_id, membership_id, answer, correct)
+        select team.org_id, team.event_id, reto.id, team.id, member.id, reto.name, reto.name = 'dos'
+        from team, member, reto returning *
+      )
+      insert into solves (org_id, event_id, challenge_id, team_id, membership_id, submission_id)
+      select org_id, event_id, challenge_id, team_id, membership_id, id from sent`,
+      async (client) =>
+        (
+          await client.query(
+            `select answer, verdict, reviewer from submission_reviews
+             join submissions on submissions.id = submission_id`,
+          )
+        ).rows,
+    );
+    expect(rows).toEqual([{ answer: 'uno', verdict: 'accepted', reviewer: 'La organización' }]);
   });
 });

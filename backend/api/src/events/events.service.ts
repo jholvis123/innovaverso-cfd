@@ -2,7 +2,7 @@ import type { AdminEvent, CopyEvent, EventListItem, EventSettingsInput } from '@
 import { Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { audit } from '../core/audit.js';
-import type { OrgContext } from '../core/context.js';
+import type { EventRow, OrgContext } from '../core/context.js';
 import { Database, type Tx } from '../core/database.js';
 import { Directory } from '../core/directory.js';
 import { conflict, notFound } from '../core/errors.js';
@@ -12,10 +12,13 @@ import {
   challengeAnswers,
   challengeFiles,
   challengeHints,
+  challengeNotes,
   challengeRequirements,
   challenges,
   divisions,
   events,
+  moduleDivisions,
+  modules,
   participants,
   teams,
 } from '../database/schema.js';
@@ -54,6 +57,9 @@ export class EventsService {
           startsAt: new Date(input.startsAt),
           endsAt: new Date(input.endsAt),
           freezeAt: input.freezeAt ? new Date(input.freezeAt) : null,
+          showSubmissions: input.showSubmissions,
+          retryMinutes: input.retryMinutes,
+          ratings: input.ratings,
           answerPrefix: input.answerPrefix,
           publicScoreboard: input.publicScoreboard,
         })
@@ -133,7 +139,7 @@ export class EventsService {
           .returning({ id: divisions.id });
         newDivisions.set(id, copy!.id);
       }
-      if (input.copyChallenges) await this.copyChallenges(tx, ctx, event!.id);
+      if (input.copyChallenges) await this.copyChallenges(tx, ctx, event!, newDivisions);
       if (input.copyPeople) await this.copyPeople(tx, ctx, event!.id, newDivisions);
     });
   }
@@ -220,19 +226,68 @@ export class EventsService {
       );
   }
 
-  /** Copia retos, respuestas, pistas, archivos y requisitos; no copia los envíos ni los puntos. */
-  private async copyChallenges(tx: Tx, ctx: OrgContext, eventId: string): Promise<void> {
+  /** Copia los módulos, con las mismas divisiones del evento nuevo. */
+  private async copyModules(
+    tx: Tx,
+    ctx: OrgContext,
+    eventId: string,
+    newDivisions: Map<string, string>,
+  ): Promise<Map<string, string>> {
+    const newModules = new Map<string, string>();
+    for (const { id, ...row } of await tx.select().from(modules).where(eq(modules.eventId, ctx.event.id))) {
+      const [copy] = await tx
+        .insert(modules)
+        .values({ ...row, eventId })
+        .returning({ id: modules.id });
+      newModules.set(id, copy!.id);
+    }
+    const links = await tx.select().from(moduleDivisions).where(eq(moduleDivisions.eventId, ctx.event.id));
+    if (links.length > 0)
+      await tx.insert(moduleDivisions).values(
+        links.map(({ orgId, moduleId, divisionId }) => ({
+          orgId,
+          eventId,
+          moduleId: newModules.get(moduleId)!,
+          divisionId: newDivisions.get(divisionId)!,
+        })),
+      );
+    return newModules;
+  }
+
+  /**
+   * Copia los retos con todo lo que llevan; no copia los envíos, los puntos ni las opiniones. Los
+   * programados guardan la misma distancia con el comienzo del evento.
+   */
+  private async copyChallenges(
+    tx: Tx,
+    ctx: OrgContext,
+    { id: eventId, startsAt }: EventRow,
+    newDivisions: Map<string, string>,
+  ): Promise<void> {
+    const newModules = await this.copyModules(tx, ctx, eventId, newDivisions);
+    const shift = startsAt.getTime() - ctx.event.startsAt.getTime();
     const rows = await tx.select().from(challenges).where(eq(challenges.eventId, ctx.event.id));
     const newIds = new Map<string, string>();
-    for (const { id, createdAt: _, updatedAt: __, ...row } of rows) {
+    for (const { id, createdAt: _, updatedAt: __, moduleId, nextId: ___, publishAt, ...row } of rows) {
       const [copy] = await tx
         .insert(challenges)
-        .values({ ...row, eventId })
+        .values({
+          ...row,
+          eventId,
+          moduleId: moduleId && newModules.get(moduleId),
+          publishAt: publishAt && new Date(publishAt.getTime() + shift),
+        })
         .returning({ id: challenges.id });
       newIds.set(id, copy!.id);
     }
     const oldIds = [...newIds.keys()];
     if (oldIds.length === 0) return;
+    for (const { id, nextId } of rows)
+      if (nextId)
+        await tx
+          .update(challenges)
+          .set({ nextId: newIds.get(nextId)! })
+          .where(eq(challenges.id, newIds.get(id)!));
     const target = <T extends { challengeId: string }>(row: T) => ({
       ...row,
       id: sql`uuidv7()` as never,
@@ -246,6 +301,8 @@ export class EventsService {
     if (answers.length > 0) await tx.insert(challengeAnswers).values(answers.map(target));
     const hints = await tx.select().from(challengeHints).where(inArray(challengeHints.challengeId, oldIds));
     if (hints.length > 0) await tx.insert(challengeHints).values(hints.map(target));
+    const notes = await tx.select().from(challengeNotes).where(inArray(challengeNotes.challengeId, oldIds));
+    if (notes.length > 0) await tx.insert(challengeNotes).values(notes.map(target));
     // Las copias comparten el archivo guardado: su contenido nunca cambia.
     const files = await tx.select().from(challengeFiles).where(inArray(challengeFiles.challengeId, oldIds));
     if (files.length > 0) await tx.insert(challengeFiles).values(files.map(target));

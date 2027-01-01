@@ -49,7 +49,7 @@ export class AdminTeamsService {
       return {
         ...view!,
         details: team!.details,
-        progress: await progressOf(tx, ctx, score, { teamId: id }),
+        progress: await progressOf(tx, ctx, score, { teamId: id }, team!.divisionId),
       };
     });
   }

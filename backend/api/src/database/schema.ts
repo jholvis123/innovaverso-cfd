@@ -8,10 +8,14 @@ import {
   FIELD_KINDS,
   type FieldValues,
   ORG_KINDS,
+  RATING_MODES,
   REGISTRATIONS,
   ROLES,
   SCORINGS,
+  SOLUTION_TIMES,
+  SOLVE_RULES,
   THEMES,
+  VERDICTS,
   WEB_TEMPLATE_IDS,
   type WebTemplateConfig,
 } from '@innovaverso/contracts';
@@ -275,6 +279,10 @@ export const events = pgTable(
     endsAt: moment().notNull(),
     freezeAt: moment(),
     paused: boolean().notNull().default(false),
+    showSubmissions: boolean().notNull().default(true),
+    /** Espera de un equipo que gastó los intentos de un reto; vacío: ya no puede responder. */
+    retryMinutes: integer(),
+    ratings: text({ enum: RATING_MODES }).notNull().default('private'),
     answerPrefix: text().notNull().default('flag'),
     /** El marcador se puede ver sin entrar. */
     publicScoreboard: boolean().notNull().default(false),
@@ -392,6 +400,45 @@ export const sites = pgTable(
   (t) => [unique().on(t.orgId, t.id), ownOrganization()],
 );
 
+/** Grupos de retos: unidades, semanas o temas de un curso. */
+export const modules = pgTable(
+  'modules',
+  {
+    id: id(),
+    orgId: orgId(),
+    eventId: uuid().notNull(),
+    name: text().notNull(),
+    description: text().notNull(),
+    /** Solo lo ven las divisiones de `moduleDivisions`. Sin ninguna, no lo ve nadie. */
+    restricted: boolean().notNull(),
+    position: integer().notNull(),
+  },
+  (t) => [
+    foreignKey({ columns: [t.orgId, t.eventId], foreignColumns: [events.orgId, events.id] }).onDelete(
+      'cascade',
+    ),
+    unique().on(t.orgId, t.eventId, t.id),
+    ownOrganization(),
+  ],
+);
+
+export const moduleDivisions = pgTable(
+  'module_divisions',
+  { orgId: orgId(), eventId: uuid().notNull(), moduleId: uuid().notNull(), divisionId: uuid().notNull() },
+  (t) => [
+    primaryKey({ columns: [t.moduleId, t.divisionId] }),
+    foreignKey({
+      columns: [t.orgId, t.eventId, t.moduleId],
+      foreignColumns: [modules.orgId, modules.eventId, modules.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      columns: [t.orgId, t.eventId, t.divisionId],
+      foreignColumns: [divisions.orgId, divisions.eventId, divisions.id],
+    }).onDelete('cascade'),
+    ownOrganization(),
+  ],
+);
+
 export const challenges = pgTable(
   'challenges',
   {
@@ -413,6 +460,19 @@ export const challenges = pgTable(
     connectionInfo: text().notNull().default(''),
     template: text({ enum: WEB_TEMPLATE_IDS }),
     templateConfig: jsonb().$type<WebTemplateConfig>(),
+    solveRule: text({ enum: SOLVE_RULES }).notNull().default('any'),
+    hintsInOrder: boolean().notNull().default(false),
+    moduleId: uuid(),
+    /** Lugar que eligió la organización; vacío: por puntos y nombre, detrás de los que tienen uno. */
+    position: integer(),
+    /** Aunque esté publicado, los participantes no lo ven hasta esta hora. */
+    publishAt: moment(),
+    nextId: uuid(),
+    solution: text().notNull().default(''),
+    solutionTime: text({ enum: SOLUTION_TIMES }).notNull().default('never'),
+    tags: jsonb().$type<string[]>().notNull().default([]),
+    topics: jsonb().$type<string[]>().notNull().default([]),
+    credit: text().notNull().default(''),
     authorId: uuid(),
     createdAt: createdAt(),
     updatedAt: createdAt(),
@@ -423,9 +483,19 @@ export const challenges = pgTable(
     ),
     foreignKey({ columns: [t.orgId, t.authorId], foreignColumns: [memberships.orgId, memberships.id] }),
     foreignKey({ columns: [t.orgId, t.siteId], foreignColumns: [sites.orgId, sites.id] }),
+    foreignKey({
+      columns: [t.orgId, t.eventId, t.moduleId],
+      foreignColumns: [modules.orgId, modules.eventId, modules.id],
+    }),
+    foreignKey({
+      columns: [t.orgId, t.eventId, t.nextId],
+      foreignColumns: [t.orgId, t.eventId, t.id],
+    }),
     unique().on(t.orgId, t.id),
     unique().on(t.orgId, t.eventId, t.id),
     index().on(t.siteId),
+    index().on(t.moduleId),
+    index().on(t.nextId),
     check('challenges_template_kind', sql`(${t.kind} = 'template') = (${t.template} is not null)`),
     check('challenges_site_kind', sql`${t.siteId} is null or ${t.kind} = 'site'`),
     ownOrganization(),
@@ -458,6 +528,7 @@ export const challengeHints = pgTable(
     id: id(),
     orgId: orgId(),
     challengeId: challengeId(),
+    title: text().notNull().default(''),
     content: text().notNull(),
     cost: integer().notNull().default(0),
     position: integer().notNull().default(0),
@@ -496,6 +567,22 @@ export const challengeRequirements = pgTable(
   ],
 );
 
+/** Notas entre quienes organizan. */
+export const challengeNotes = pgTable(
+  'challenge_notes',
+  {
+    id: id(),
+    orgId: orgId(),
+    challengeId: challengeId(),
+    /** Quien la escribió puede irse de la organización: la nota queda con su nombre. */
+    authorId: uuid(),
+    authorName: text().notNull(),
+    body: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [challengeReference(t), index().on(t.challengeId), ownOrganization()],
+);
+
 // Competencia
 
 const eventId = () => uuid().notNull();
@@ -516,6 +603,26 @@ const memberReference = (t: { orgId: AnyPgColumn; membershipId: AnyPgColumn }) =
     columns: [t.orgId, t.membershipId],
     foreignColumns: [memberships.orgId, memberships.id],
   }).onDelete('cascade');
+
+/** Lo que opina de un reto cada persona que lo resolvió. */
+export const challengeRatings = pgTable(
+  'challenge_ratings',
+  {
+    orgId: orgId(),
+    challengeId: challengeId(),
+    membershipId: membershipId(),
+    positive: boolean().notNull(),
+    comment: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.challengeId, t.membershipId] }),
+    challengeReference(t),
+    memberReference(t),
+    index().on(t.membershipId),
+    ownOrganization(),
+  ],
+);
 
 export const hintUnlocks = pgTable(
   'hint_unlocks',
@@ -563,9 +670,29 @@ export const submissions = pgTable(
     eventChallengeReference(t),
     teamReference(t),
     memberReference(t),
+    unique().on(t.orgId, t.id),
     index().on(t.eventId, t.createdAt),
     index().on(t.teamId, t.challengeId, t.createdAt),
     index().on(t.challengeId),
+    ownOrganization(),
+  ],
+);
+
+/** Lo que decidió la organización sobre una respuesta. La respuesta queda como se envió. */
+export const submissionReviews = pgTable(
+  'submission_reviews',
+  {
+    orgId: orgId(),
+    submissionId: uuid().primaryKey(),
+    verdict: text({ enum: VERDICTS }).notNull(),
+    reviewer: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.orgId, t.submissionId],
+      foreignColumns: [submissions.orgId, submissions.id],
+    }).onDelete('cascade'),
     ownOrganization(),
   ],
 );

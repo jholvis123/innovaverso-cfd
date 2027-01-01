@@ -1,7 +1,8 @@
 import { eventPhase, type Overview, type OverviewAlert, plural } from '@innovaverso/contracts';
 import { Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, gt, inArray, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { isNearMiss } from '../challenges/answers.js';
+import { audienceOf } from '../challenges/visibility.js';
 import { audit } from '../core/audit.js';
 import type { OrgContext } from '../core/context.js';
 import { Database, type Tx } from '../core/database.js';
@@ -16,10 +17,14 @@ import {
   memberships,
   participants,
   solves,
+  submissionReviews,
   submissions,
   teams,
 } from '../database/schema.js';
-import { listSubmissions } from './submissions.js';
+import { isRanked } from '../scoreboard/ranked.js';
+import { ScoreboardService, type Snapshot } from '../scoreboard/scoreboard.service.js';
+import { counts, isRight, listSubmissions } from '../submissions/list-submissions.js';
+import { saveVerdict, settleAll } from '../submissions/submissions.service.js';
 
 const minute = 60_000;
 /** Tramos posibles del gráfico, en minutos: se usa el menor que deje como máximo 14 columnas. */
@@ -33,18 +38,17 @@ export class OverviewService {
   constructor(
     private readonly db: Database,
     private readonly live: LiveBus,
+    private readonly scoreboard: ScoreboardService,
   ) {}
 
-  overview(ctx: OrgContext): Promise<Overview> {
+  async overview(ctx: OrgContext): Promise<Overview> {
     const eventId = ctx.event.id;
+    const score = await this.scoreboard.score(ctx, true);
     return this.db.org(ctx.org.id, async (tx) => {
       const changes = await tx.select().from(auditLog).orderBy(desc(auditLog.createdAt)).limit(6);
       return {
         phase: eventPhase(ctx.event),
-        teams: await tx.$count(
-          teams,
-          and(eq(teams.eventId, eventId), eq(teams.hidden, false), eq(teams.banned, false)),
-        ),
+        teams: await tx.$count(teams, and(eq(teams.eventId, eventId), isRanked)),
         people: await tx.$count(participants, eq(participants.eventId, eventId)),
         solves: await tx.$count(solves, eq(solves.eventId, eventId)),
         submissions: await tx.$count(submissions, eq(submissions.eventId, eventId)),
@@ -62,9 +66,9 @@ export class OverviewService {
               lt(invitations.uses, invitations.maxUses),
             ),
           )),
-        alerts: await this.alerts(tx, ctx),
+        alerts: await this.alerts(tx, ctx, score),
         rhythm: await this.rhythm(tx, ctx),
-        latest: await listSubmissions(tx, { eventId, result: 'all', search: '' }, 6),
+        latest: await listSubmissions(tx, { eventId }, 6),
         changes: changes.map((row) => ({
           id: row.id,
           at: row.createdAt.toISOString(),
@@ -84,27 +88,12 @@ export class OverviewService {
         .update(challengeAnswers)
         .set({ tolerant: true })
         .where(eq(challengeAnswers.challengeId, challengeId));
-      // Cada equipo suma desde el momento en que envió la primera respuesta que ahora se acepta.
-      const first = new Map(misses.toReversed().map((miss) => [miss.teamId, miss]));
-      if (first.size > 0)
-        await tx
-          .insert(solves)
-          .values(
-            [...first.values()].map((miss) => ({
-              orgId: ctx.org.id,
-              eventId: ctx.event.id,
-              challengeId,
-              teamId: miss.teamId,
-              membershipId: miss.membershipId,
-              submissionId: miss.id,
-              createdAt: miss.createdAt,
-            })),
-          )
-          .onConflictDoNothing();
+      if (misses.length > 0) await saveVerdict(tx, ctx, misses, 'accepted');
+      const affected = await settleAll(tx, ctx, misses);
       await audit(
         tx,
         ctx,
-        `aceptó tildes y mayúsculas distintas en «${challenge.name}» (${plural(first.size, 'equipo', 'equipos')})`,
+        `aceptó tildes y mayúsculas distintas en «${challenge.name}» (${plural(affected, 'equipo', 'equipos')})`,
       );
       await this.live.publish(tx, ctx.org.id, { type: 'challenges' });
     });
@@ -131,7 +120,7 @@ export class OverviewService {
     return row;
   }
 
-  private async alerts(tx: Tx, ctx: OrgContext): Promise<OverviewAlert[]> {
+  private async alerts(tx: Tx, ctx: OrgContext, score: Snapshot): Promise<OverviewAlert[]> {
     const eventId = ctx.event.id;
     const phase = eventPhase(ctx.event);
     const visible = await tx
@@ -163,8 +152,6 @@ export class OverviewService {
     if (phase === 'upcoming') return [];
 
     const alerts: OverviewAlert[] = [];
-    const total = await tx.$count(teams, and(eq(teams.eventId, eventId), eq(teams.banned, false)));
-
     const misses = await this.nearMisses(tx, ctx);
     for (const challenge of visible) {
       const teamsAffected = new Set(
@@ -210,33 +197,31 @@ export class OverviewService {
         fix: null,
       });
 
-    if (total >= 4) alerts.push(...(await this.lockedAlerts(tx, ctx, visible, total)));
+    alerts.push(...(await this.lockedAlerts(tx, ctx, score)));
     return alerts;
   }
 
   /** Retos que casi nadie puede abrir cuando ya pasó un cuarto del evento. */
-  private async lockedAlerts(
-    tx: Tx,
-    ctx: OrgContext,
-    visible: { id: string; name: string; solves: number }[],
-    total: number,
-  ) {
+  private async lockedAlerts(tx: Tx, ctx: OrgContext, score: Snapshot) {
     const elapsed =
       (Date.now() - ctx.event.startsAt.getTime()) /
       (ctx.event.endsAt.getTime() - ctx.event.startsAt.getTime());
     if (elapsed < 0.25) return [];
-    const byId = new Map(visible.map((challenge) => [challenge.id, challenge]));
+    const byId = new Map(score.list.map((challenge) => [challenge.id, challenge]));
     const links = await tx.select().from(challengeRequirements);
     return links.flatMap((link): OverviewAlert[] => {
       const challenge = byId.get(link.challengeId);
       const required = byId.get(link.requiredId);
-      if (!challenge || !required || required.solves / total >= 0.25) return [];
+      if (!challenge || !required) return [];
+      const total = audienceOf(score, challenge.moduleId);
+      const able = score.challenges.get(required.id)!.solves;
+      if (total < 4 || able / total >= 0.25) return [];
       return [
         {
           id: `locked:${challenge.id}:${required.id}`,
           kind: 'locked_for_most',
           title: challenge.name,
-          detail: `Solo ${required.solves} de ${plural(total, 'equipo puede', 'equipos pueden')} abrirlo: exige resolver antes «${required.name}».`,
+          detail: `Solo ${able} de ${plural(total, 'equipo puede', 'equipos pueden')} abrirlo: exige resolver antes «${required.name}».`,
           challengeId: challenge.id,
           fix: 'remove_requirements',
         },
@@ -257,11 +242,13 @@ export class OverviewService {
         solves,
         and(eq(solves.challengeId, submissions.challengeId), eq(solves.teamId, submissions.teamId)),
       )
+      .leftJoin(submissionReviews, eq(submissionReviews.submissionId, submissions.id))
       .where(
         and(
           eq(submissions.eventId, ctx.event.id),
           eq(submissions.correct, false),
-          sql`${solves.id} is null`,
+          isNull(solves.id),
+          isNull(submissionReviews.verdict),
           challengeId ? eq(submissions.challengeId, challengeId) : undefined,
         ),
       )
@@ -279,10 +266,11 @@ export class OverviewService {
       (steps.find((value) => (end - start) / (value * minute) <= maxColumns) ?? steps.at(-1)!) * minute;
     const column = sql<number>`floor(extract(epoch from ${submissions.createdAt} - ${ctx.event.startsAt.toISOString()}::timestamptz) * 1000 / ${step}::float8)::int`;
     const rows = await tx
-      .select({ column, correct: submissions.correct, total: sql<number>`count(*)::int` })
+      .select({ column, correct: isRight, total: sql<number>`count(*)::int` })
       .from(submissions)
-      .where(eq(submissions.eventId, ctx.event.id))
-      .groupBy(sql`1`, submissions.correct);
+      .leftJoin(submissionReviews, eq(submissionReviews.submissionId, submissions.id))
+      .where(and(eq(submissions.eventId, ctx.event.id), counts))
+      .groupBy(sql`1`, sql`2`);
     const count = (index: number, correct: boolean) =>
       rows.find((row) => row.column === index && row.correct === correct)?.total ?? 0;
     return Array.from({ length: Math.min(maxColumns, Math.ceil((end - start) / step)) }, (_, index) => ({

@@ -7,38 +7,68 @@ import {
   type ChallengeData,
   type ChallengeFile,
   type ChallengeKind,
+  type ChallengeNote,
   type ChallengeState,
   challengeStateLabels,
+  type Difficulty,
+  hasRole,
+  plural,
   type TestCopyData,
   type WebCopy,
 } from '@innovaverso/contracts';
 import { Injectable } from '@nestjs/common';
-import { and, asc, eq, inArray, notInArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import { audit } from '../core/audit.js';
 import type { OrgContext } from '../core/context.js';
 import { Database, type Tx } from '../core/database.js';
-import { ApiError, badField, notFound } from '../core/errors.js';
+import { ApiError, badField, forbidden, notFound } from '../core/errors.js';
 import { LiveBus } from '../core/live-bus.js';
 import {
   challengeAnswers,
   challengeFiles,
   challengeHints,
+  challengeNotes,
   challengeRequirements,
   challenges,
   sites,
   solves,
+  submissionReviews,
   submissions,
+  teams,
 } from '../database/schema.js';
 import { FileStorage } from '../files/file-storage.js';
 import { originalName, type UploadedFileInfo } from '../files/uploads.js';
+import { isRanked } from '../scoreboard/ranked.js';
+import { ScoreboardService } from '../scoreboard/scoreboard.service.js';
 import { type SiteRow, SitesService, siteView } from '../sites/sites.service.js';
+import { isRight } from '../submissions/list-submissions.js';
+import { settleAll } from '../submissions/submissions.service.js';
 import { WebCopiesService } from '../web-copies/web-copies.service.js';
 import { matches, patternProblem } from './answers.js';
 import { fileView } from './file-view.js';
+import { checkModule } from './modules.js';
+import { readRatings } from './ratings.js';
+import { rulesOf } from './solving.js';
+import { audienceOf } from './visibility.js';
 
 const maxFilesPerChallenge = 10;
 /** Cada persona tiene una sola copia para probar lo que está escribiendo. */
 const unsaved = 'sin-guardar';
+
+/** Lo que se puede cambiar en varios retos a la vez. */
+interface ChallengeChanges {
+  state?: ChallengeState | undefined;
+  category?: string | undefined;
+  difficulty?: Difficulty | undefined;
+  points?: number | undefined;
+  moduleId?: string | null | undefined;
+  publishAt?: string | null | undefined;
+}
+
+/** Equipos del marcador que lo resolvieron. */
+const rankedSolves = sql<number>`(select count(*)::int from ${solves}
+  inner join ${teams} on ${eq(teams.id, solves.teamId)}
+  where ${and(eq(solves.challengeId, challenges.id), isRanked)})`;
 
 /** Todo lo que hace quien crea retos. */
 @Injectable()
@@ -49,10 +79,12 @@ export class AdminChallengesService {
     private readonly storage: FileStorage,
     private readonly sites: SitesService,
     private readonly copies: WebCopiesService,
+    private readonly scoreboard: ScoreboardService,
   ) {}
 
-  list(ctx: OrgContext): Promise<AdminChallengeRow[]> {
-    return this.db.org(ctx.org.id, (tx) =>
+  async list(ctx: OrgContext): Promise<AdminChallengeRow[]> {
+    const score = await this.scoreboard.score(ctx, true);
+    const rows = await this.db.org(ctx.org.id, (tx) =>
       tx
         .select({
           id: challenges.id,
@@ -63,24 +95,36 @@ export class AdminChallengesService {
           state: challenges.state,
           scoring: challenges.scoring,
           kind: challenges.kind,
-          solves: tx.$count(solves, eq(solves.challengeId, challenges.id)),
+          moduleId: challenges.moduleId,
+          publishAt: challenges.publishAt,
+          position: challenges.position,
+          tags: challenges.tags,
+          topics: challenges.topics,
+          solves: rankedSolves,
           attempts: tx.$count(submissions, eq(submissions.challengeId, challenges.id)),
+          notes: tx.$count(challengeNotes, eq(challengeNotes.challengeId, challenges.id)),
         })
         .from(challenges)
         .where(eq(challenges.eventId, ctx.event.id))
-        .orderBy(asc(challenges.category), asc(challenges.points), asc(challenges.name)),
+        .orderBy(
+          asc(challenges.position),
+          asc(challenges.category),
+          asc(challenges.points),
+          asc(challenges.name),
+        ),
     );
+    return rows.map((row) => ({
+      ...row,
+      publishAt: row.publishAt?.toISOString() ?? null,
+      audience: audienceOf(score, row.moduleId),
+    }));
   }
 
   detail(ctx: OrgContext, id: string): Promise<AdminChallenge> {
     return this.db.org(ctx.org.id, async (tx) => {
       const row = await this.find(tx, ctx, id);
       const site = await this.findSite(tx, row.siteId);
-      const answers = await tx
-        .select()
-        .from(challengeAnswers)
-        .where(eq(challengeAnswers.challengeId, id))
-        .orderBy(asc(challengeAnswers.id));
+      const answers = await rulesOf(tx, id);
       const hints = await tx
         .select()
         .from(challengeHints)
@@ -95,6 +139,11 @@ export class AdminChallengesService {
         .select()
         .from(challengeRequirements)
         .where(eq(challengeRequirements.challengeId, id));
+      const notes = await tx
+        .select()
+        .from(challengeNotes)
+        .where(eq(challengeNotes.challengeId, id))
+        .orderBy(desc(challengeNotes.createdAt));
       return {
         id: row.id,
         name: row.name,
@@ -113,25 +162,41 @@ export class AdminChallengesService {
         template: row.template,
         templateConfig: row.templateConfig,
         answers: answers.map(({ kind, value, tolerant }) => ({ kind, value, tolerant })),
-        hints: hints.map(({ id, content, cost }) => ({ id, content, cost })),
+        solveRule: row.solveRule,
+        hints: hints.map(({ id, title, content, cost }) => ({ id, title, content, cost })),
+        hintsInOrder: row.hintsInOrder,
         requires: requires.map((item) => item.requiredId),
+        moduleId: row.moduleId,
+        publishAt: row.publishAt?.toISOString() ?? null,
+        nextId: row.nextId,
+        solution: row.solution,
+        solutionTime: row.solutionTime,
+        tags: row.tags,
+        topics: row.topics,
+        credit: row.credit,
         files: files.map((file) => fileView(ctx, file)),
         solves: await tx.$count(solves, eq(solves.challengeId, id)),
+        notes: notes.map((note) => noteView(ctx, note)),
+        ratings: await readRatings(tx, id),
       };
     });
   }
 
   async create(ctx: OrgContext, data: ChallengeData): Promise<{ id: string }> {
     return this.db.org(ctx.org.id, async (tx) => {
-      const ownAnswers = await this.checkSite(tx, data);
-      const [row] = await tx
-        .insert(challenges)
-        .values({ ...columns(data), orgId: ctx.org.id, eventId: ctx.event.id, authorId: ctx.member!.id })
-        .returning({ id: challenges.id });
-      await this.saveParts(tx, ctx, row!.id, data, ownAnswers);
+      const id = await this.insert(tx, ctx, data);
       await audit(tx, ctx, `${data.state === 'visible' ? 'publicó' : 'creó'} el reto «${data.name}»`);
       await this.live.publish(tx, ctx.org.id, { type: 'challenges' });
-      return row!;
+      return { id };
+    });
+  }
+
+  /** Crea los retos de una lista. Si uno falla, no se crea ninguno. */
+  async createMany(ctx: OrgContext, list: ChallengeData[]): Promise<void> {
+    await this.db.org(ctx.org.id, async (tx) => {
+      for (const data of list) await this.insert(tx, ctx, data);
+      await audit(tx, ctx, `añadió ${plural(list.length, 'reto', 'retos')} desde una lista`);
+      await this.live.publish(tx, ctx.org.id, { type: 'challenges' });
     });
   }
 
@@ -139,63 +204,79 @@ export class AdminChallengesService {
     await this.db.org(ctx.org.id, async (tx) => {
       const previous = await this.find(tx, ctx, id);
       const ownAnswers = await this.checkSite(tx, data);
+      await this.checkLinks(tx, ctx, id, data);
       await tx
         .update(challenges)
         .set({ ...columns(data), updatedAt: new Date() })
         .where(eq(challenges.id, id));
       await this.saveParts(tx, ctx, id, data, ownAnswers);
+      await this.settlePending(tx, ctx, id);
       const publishes = previous.state !== 'visible' && data.state === 'visible';
       await audit(tx, ctx, `${publishes ? 'publicó' : 'cambió'} el reto «${data.name}»`);
       await this.live.publish(tx, ctx.org.id, { type: 'challenges' });
     });
   }
 
-  /** Publica, oculta o devuelve a borrador varios retos a la vez. */
-  async setState(ctx: OrgContext, ids: string[], state: ChallengeState): Promise<void> {
+  /** Cambia lo mismo en varios retos a la vez. */
+  async updateMany(
+    ctx: OrgContext,
+    ids: string[],
+    { publishAt, points, ...changes }: ChallengeChanges,
+  ): Promise<void> {
     await this.db.org(ctx.org.id, async (tx) => {
-      const rows = await tx
-        .select({
-          id: challenges.id,
-          name: challenges.name,
-          kind: challenges.kind,
-          connectionInfo: challenges.connectionInfo,
-          personal: sites.personal,
-          answers: tx.$count(challengeAnswers, eq(challengeAnswers.challengeId, challenges.id)),
-        })
-        .from(challenges)
-        .leftJoin(sites, eq(sites.id, challenges.siteId))
-        .where(and(inArray(challenges.id, ids), eq(challenges.eventId, ctx.event.id)));
-      const problems = rows.flatMap((row) => {
-        const missing = missingToPublish(row);
-        return missing ? `En «${row.name}» falta ${missing}.` : [];
-      });
-      if (state === 'visible' && problems.length > 0)
-        throw new ApiError(400, 'incomplete', problems.join(' '));
-      if (rows.length === 0) throw notFound('Esos retos ya no existen.');
+      const { found, what } = await this.findMany(tx, ctx, ids);
+      if (changes.state === 'visible') await this.requireComplete(tx, found);
+      await checkModule(tx, ctx, changes.moduleId);
       await tx
         .update(challenges)
-        .set({ state, updatedAt: new Date() })
-        .where(
-          inArray(
-            challenges.id,
-            rows.map((row) => row.id),
-          ),
-        );
-      const what = rows.length === 1 ? `el reto «${rows[0]!.name}»` : `${rows.length} retos`;
-      await audit(tx, ctx, `pasó ${what} a ${challengeStateLabels[state].toLowerCase()}`);
+        .set({
+          ...changes,
+          ...(publishAt !== undefined && { publishAt: publishAt ? new Date(publishAt) : null }),
+          ...(points !== undefined && {
+            points,
+            minPoints: sql`case when ${challenges.scoring} = 'static' then ${points}::int
+              else least(${challenges.minPoints}, ${points}::int) end`,
+          }),
+          updatedAt: new Date(),
+        })
+        .where(inArray(challenges.id, found));
+      await audit(
+        tx,
+        ctx,
+        changes.state
+          ? `pasó ${what} a ${challengeStateLabels[changes.state].toLowerCase()}`
+          : `cambió ${what}`,
+      );
       await this.live.publish(tx, ctx.org.id, { type: 'challenges' });
     });
   }
 
-  async remove(ctx: OrgContext, id: string): Promise<void> {
+  /** Orden en que aparecen. Los que no están en la lista van detrás, del que menos vale al que más. */
+  async setOrder(ctx: OrgContext, ids: string[]): Promise<void> {
+    await this.db.org(ctx.org.id, async (tx) => {
+      await tx
+        .update(challenges)
+        .set({ position: sql`array_position(${sql.param(ids)}::uuid[], ${challenges.id})` })
+        .where(eq(challenges.eventId, ctx.event.id));
+      await audit(
+        tx,
+        ctx,
+        ids.length > 0 ? 'cambió el orden de los retos' : 'volvió al orden automático de los retos',
+      );
+      await this.live.publish(tx, ctx.org.id, { type: 'challenges' });
+    });
+  }
+
+  async remove(ctx: OrgContext, ids: string[]): Promise<void> {
     const keys = await this.db.org(ctx.org.id, async (tx) => {
-      const row = await this.find(tx, ctx, id);
+      const { found, what } = await this.findMany(tx, ctx, ids);
       const files = await tx
         .select({ key: challengeFiles.storageKey })
         .from(challengeFiles)
-        .where(eq(challengeFiles.challengeId, id));
-      await tx.delete(challenges).where(eq(challenges.id, id));
-      await audit(tx, ctx, `borró el reto «${row.name}»`);
+        .where(inArray(challengeFiles.challengeId, found));
+      await tx.update(challenges).set({ nextId: null }).where(inArray(challenges.nextId, found));
+      await tx.delete(challenges).where(inArray(challenges.id, found));
+      await audit(tx, ctx, `borró ${what}`);
       await this.live.publish(tx, ctx.org.id, { type: 'challenges' });
       return this.unused(
         tx,
@@ -246,6 +327,29 @@ export class AdminChallengesService {
       return this.unused(tx, [file.storageKey]);
     });
     await this.storage.remove(...keys);
+  }
+
+  async addNote(ctx: OrgContext, id: string, body: string): Promise<ChallengeNote> {
+    return this.db.org(ctx.org.id, async (tx) => {
+      await this.find(tx, ctx, id);
+      const { id: authorId, displayName: authorName } = ctx.member!;
+      const [note] = await tx
+        .insert(challengeNotes)
+        .values({ orgId: ctx.org.id, challengeId: id, authorId, authorName, body })
+        .returning();
+      return noteView(ctx, note!);
+    });
+  }
+
+  async removeNote(ctx: OrgContext, id: string, noteId: string): Promise<void> {
+    await this.db.org(ctx.org.id, async (tx) => {
+      const own = and(eq(challengeNotes.id, noteId), eq(challengeNotes.challengeId, id));
+      const [note] = await tx.select().from(challengeNotes).where(own);
+      if (!note) throw notFound('Esa nota ya no existe.');
+      if (!noteView(ctx, note).mine && !hasRole(ctx.member!.role, 'admin'))
+        throw forbidden('not_yours', 'Solo puede borrarla quien la escribió o quien administra.');
+      await tx.delete(challengeNotes).where(own);
+    });
   }
 
   /** Abre una copia nueva de lo que hay en el formulario, aunque todavía no esté guardado. */
@@ -301,6 +405,80 @@ export class AdminChallengesService {
     return row;
   }
 
+  /** Los que existen de una lista, y cómo nombrarlos en el registro de cambios. */
+  private async findMany(tx: Tx, ctx: OrgContext, ids: string[]) {
+    const rows = await tx
+      .select({ id: challenges.id, name: challenges.name })
+      .from(challenges)
+      .where(and(inArray(challenges.id, ids), eq(challenges.eventId, ctx.event.id)));
+    if (rows.length === 0) throw notFound('Esos retos ya no existen.');
+    return {
+      found: rows.map((row) => row.id),
+      what: rows.length === 1 ? `el reto «${rows[0]!.name}»` : `${rows.length} retos`,
+    };
+  }
+
+  private async requireComplete(tx: Tx, ids: string[]): Promise<void> {
+    const rows = await tx
+      .select({
+        name: challenges.name,
+        kind: challenges.kind,
+        connectionInfo: challenges.connectionInfo,
+        personal: sites.personal,
+        answers: tx.$count(challengeAnswers, eq(challengeAnswers.challengeId, challenges.id)),
+      })
+      .from(challenges)
+      .leftJoin(sites, eq(sites.id, challenges.siteId))
+      .where(inArray(challenges.id, ids));
+    const problems = rows.flatMap((row) => {
+      const missing = missingToPublish(row);
+      return missing ? `En «${row.name}» falta ${missing}.` : [];
+    });
+    if (problems.length > 0) throw new ApiError(400, 'incomplete', problems.join(' '));
+  }
+
+  private async insert(tx: Tx, ctx: OrgContext, data: ChallengeData): Promise<string> {
+    const ownAnswers = await this.checkSite(tx, data);
+    await this.checkLinks(tx, ctx, null, data);
+    const [row] = await tx
+      .insert(challenges)
+      .values({ ...columns(data), orgId: ctx.org.id, eventId: ctx.event.id, authorId: ctx.member!.id })
+      .returning({ id: challenges.id });
+    await this.saveParts(tx, ctx, row!.id, data, ownAnswers);
+    return row!.id;
+  }
+
+  /** El módulo y el reto siguiente tienen que ser de este evento. */
+  private async checkLinks(
+    tx: Tx,
+    ctx: OrgContext,
+    id: string | null,
+    { moduleId, nextId }: ChallengeData,
+  ): Promise<void> {
+    await checkModule(tx, ctx, moduleId);
+    if (!nextId) return;
+    if (nextId === id) throw badField('nextId', 'El siguiente tiene que ser otro reto');
+    const found = await tx.$count(
+      challenges,
+      and(eq(challenges.id, nextId), eq(challenges.eventId, ctx.event.id)),
+    );
+    if (found === 0) throw badField('nextId', 'Ese reto ya no existe. Elige otro');
+  }
+
+  /** Si ahora el reto pide menos, hay equipos que ya enviaron todo lo que hace falta. */
+  private async settlePending(tx: Tx, ctx: OrgContext, id: string): Promise<void> {
+    const rows = await tx
+      .select({ id: submissions.id, challengeId: submissions.challengeId, teamId: submissions.teamId })
+      .from(submissions)
+      .leftJoin(submissionReviews, eq(submissionReviews.submissionId, submissions.id))
+      .leftJoin(
+        solves,
+        and(eq(solves.challengeId, submissions.challengeId), eq(solves.teamId, submissions.teamId)),
+      )
+      .where(and(eq(submissions.challengeId, id), isRight, isNull(solves.id)));
+    await settleAll(tx, ctx, rows);
+  }
+
   private async saveParts(
     tx: Tx,
     ctx: OrgContext,
@@ -327,7 +505,7 @@ export class AdminChallengesService {
         ),
       );
     for (const [position, hint] of data.hints.entries()) {
-      const values = { content: hint.content, cost: hint.cost, position };
+      const values = { title: hint.title, content: hint.content, cost: hint.cost, position };
       if (hint.id)
         await tx
           .update(challengeHints)
@@ -386,6 +564,14 @@ function missingToPublish(row: {
   return row.answers === 0 ? 'la respuesta correcta' : null;
 }
 
+const noteView = (ctx: OrgContext, note: typeof challengeNotes.$inferSelect): ChallengeNote => ({
+  id: note.id,
+  who: note.authorName,
+  body: note.body,
+  at: note.createdAt.toISOString(),
+  mine: note.authorId === ctx.member!.id,
+});
+
 const columns = (data: ChallengeData) => ({
   name: data.name,
   category: data.category,
@@ -403,4 +589,14 @@ const columns = (data: ChallengeData) => ({
   connectionInfo: data.kind === 'server' ? data.connectionInfo : '',
   template: data.kind === 'template' ? data.template : null,
   templateConfig: data.kind === 'template' ? data.templateConfig : null,
+  solveRule: data.solveRule,
+  hintsInOrder: data.hintsInOrder,
+  moduleId: data.moduleId,
+  publishAt: data.publishAt ? new Date(data.publishAt) : null,
+  nextId: data.nextId,
+  solution: data.solution,
+  solutionTime: data.solutionTime,
+  tags: data.tags,
+  topics: data.topics,
+  credit: data.credit,
 });

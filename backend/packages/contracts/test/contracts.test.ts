@@ -130,6 +130,9 @@ describe('evento', () => {
     nameChanges: true,
     publicScoreboard: false,
     freezeAt: null,
+    showSubmissions: true,
+    retryMinutes: null,
+    ratings: 'private',
     answerPrefix: 'flag',
     divisions: [],
   };

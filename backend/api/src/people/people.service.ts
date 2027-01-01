@@ -98,7 +98,9 @@ export class PeopleService {
       return {
         ...personView(ctx, row),
         details: row.member.details,
-        progress: row.participantId ? await progressOf(tx, ctx, score, { membershipId: id }) : null,
+        progress: row.participantId
+          ? await progressOf(tx, ctx, score, { membershipId: id }, row.team?.divisionId ?? null)
+          : null,
       };
     });
   }

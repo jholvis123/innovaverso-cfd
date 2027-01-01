@@ -13,6 +13,7 @@ import { AnnouncementsController } from './announcements/announcements.controlle
 import { AdminChallengesService } from './challenges/admin-challenges.service.js';
 import { AdminChallengesController, ChallengesController } from './challenges/challenges.controller.js';
 import { ChallengesService } from './challenges/challenges.service.js';
+import { ModulesController } from './challenges/modules.controller.js';
 import { AccessGuard } from './core/access.js';
 import { Config } from './core/config.js';
 import { Database } from './core/database.js';
@@ -34,11 +35,14 @@ import { InvitationsService } from './people/invitations.service.js';
 import { AdminPeopleController, InvitationsController } from './people/people.controller.js';
 import { PeopleService } from './people/people.service.js';
 import { OverviewService } from './reports/overview.service.js';
+import { ReportService } from './reports/report.service.js';
 import { ReportsController } from './reports/reports.controller.js';
 import { ScoreboardController } from './scoreboard/scoreboard.controller.js';
 import { ScoreboardService } from './scoreboard/scoreboard.service.js';
 import { SitesController } from './sites/sites.controller.js';
 import { SitesService } from './sites/sites.service.js';
+import { SubmissionsController } from './submissions/submissions.controller.js';
+import { SubmissionsService } from './submissions/submissions.service.js';
 import { AdminTeamsService } from './teams/admin-teams.service.js';
 import { AdminTeamsController, TeamsController } from './teams/teams.controller.js';
 import { TeamsService } from './teams/teams.service.js';
@@ -68,7 +72,9 @@ function coreModule(config: Config): DynamicModule {
     MyAccountController,
     ChallengesController,
     AdminChallengesController,
+    ModulesController,
     SitesController,
+    SubmissionsController,
     ScoreboardController,
     TeamsController,
     AdminTeamsController,
@@ -93,9 +99,11 @@ function coreModule(config: Config): DynamicModule {
     ChallengesService,
     AdminChallengesService,
     SitesService,
+    SubmissionsService,
     WebCopiesService,
     ScoreboardService,
     OverviewService,
+    ReportService,
     { provide: APP_GUARD, useClass: AccessGuard },
     { provide: APP_FILTER, useClass: ErrorFilter },
     { provide: APP_PIPE, useValue: validationPipe },

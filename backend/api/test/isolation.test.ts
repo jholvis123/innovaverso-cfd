@@ -25,7 +25,20 @@ beforeAll(async () => {
   page.set('file', new Blob(['<p>ajena</p>']), 'ajena.html');
   foreign.site = ok(await theirs.owner.post(theirs.path('/admin/sites'), page)).id;
   foreign.hint = ok(await theirs.owner.get(theirs.path(`/challenges/${foreign.challenge}`))).hints[0].id;
-  await theirs.join('Persona ajena');
+  ok(
+    await theirs.owner.put(theirs.path('/admin/modules'), {
+      modules: [{ name: 'Módulo ajeno', description: '', divisionIds: null }],
+    }),
+  );
+  foreign.module = ok(await theirs.owner.get(theirs.path('/admin/modules')))[0].id;
+  foreign.note = ok(
+    await theirs.owner.post(theirs.path(`/admin/challenges/${foreign.challenge}/notes`), {
+      body: 'Nota ajena',
+    }),
+  ).id;
+  const person = await theirs.join('Persona ajena');
+  ok(await person.post(theirs.path(`/challenges/${foreign.challenge}/answer`), { answer: 'flag{ajena}' }));
+  foreign.submission = ok(await theirs.owner.get(theirs.path('/admin/submissions'))).items[0].id;
   foreign.team = ok(await theirs.owner.get(theirs.path('/admin/teams')))[0].id;
   const people = ok(await theirs.owner.get(theirs.path('/admin/people'))).items;
   foreign.person = people.find((person: { name: string }) => person.name === 'Persona ajena').id;
@@ -37,7 +50,15 @@ beforeAll(async () => {
 describe('una organización con identificadores de otra', () => {
   it('no lee, cambia ni borra nada ajeno', async () => {
     const { owner, path } = mine;
+    const player = await mine.join();
     const attempts = [
+      player.get(path(`/challenges/${foreign.challenge}/submissions`)),
+      player.put(path(`/challenges/${foreign.challenge}/rating`), { positive: true }),
+      owner.patch(path('/admin/challenges'), { ids: [foreign.challenge], state: 'hidden' }),
+      owner.post(path('/admin/challenges/delete'), { ids: [foreign.challenge] }),
+      owner.post(path(`/admin/challenges/${foreign.challenge}/notes`), { body: 'Intento' }),
+      owner.delete(path(`/admin/challenges/${foreign.challenge}/notes/${foreign.note}`)),
+      owner.patch(path('/admin/submissions'), { ids: [foreign.submission], verdict: 'accepted' }),
       owner.get(path(`/challenges/${foreign.challenge}`)),
       owner.get(path(`/challenges/${foreign.challenge}/solves`)),
       owner.post(path(`/challenges/${foreign.challenge}/answer`), { answer: 'flag{ok}' }),
@@ -70,6 +91,7 @@ describe('una organización con identificadores de otra', () => {
       '/announcements',
       '/scoreboard',
       '/admin/challenges',
+      '/admin/modules',
       '/admin/teams',
       '/admin/people',
       '/admin/people?search=ajena',
@@ -78,6 +100,8 @@ describe('una organización con identificadores de otra', () => {
       '/admin/activity',
       '/admin/overview',
       '/admin/report',
+      '/admin/report/matrix',
+      '/admin/report/matrix.csv',
       '/admin/report/results.csv',
       '/admin/report/submissions.csv',
       '/admin/invitations',
@@ -89,23 +113,42 @@ describe('una organización con identificadores de otra', () => {
     }
   });
 
-  it('no puede exigir un reto ajeno ni usar una página ajena', async () => {
+  it('no puede exigir un reto ajeno ni usar una página o un módulo ajenos', async () => {
+    const own = await mine.addChallenge();
     for (const changes of [
       { requires: [foreign.challenge] },
+      { nextId: foreign.challenge },
+      { moduleId: foreign.module },
       { kind: 'site', siteId: foreign.site },
       { kind: 'site', siteId: foreign.site, state: 'draft' },
     ] as const) {
       const reply = await mine.owner.post(
         mine.path('/admin/challenges'),
-        newChallenge({ ...changes, requires: [...(changes.requires ?? [])] }),
+        newChallenge({ ...changes, requires: [...('requires' in changes ? changes.requires : [])] } as never),
       );
       expect(reply.status).toBe(400);
     }
+    const { owner, path } = mine;
+    const replies = [
+      await owner.patch(path('/admin/challenges'), { ids: [own], moduleId: foreign.module }),
+      await owner.put(path('/admin/modules'), {
+        modules: [{ id: foreign.module, name: 'Robado', description: '', divisionIds: null }],
+      }),
+    ];
+    expect(replies.map((reply) => reply.status)).toEqual([400, 409]);
+    // El orden solo toca los propios, aunque la lista traiga otros.
+    ok(await owner.put(path('/admin/challenges/order'), { ids: [foreign.challenge, own] }));
   });
 
   it('lo ajeno sigue intacto', async () => {
     const challenge = ok(await theirs.owner.get(theirs.path(`/admin/challenges/${foreign.challenge}`)));
-    expect(challenge).toMatchObject({ name: 'Reto ajeno', files: [{ name: 'ajeno.txt' }] });
+    expect(challenge).toMatchObject({
+      name: 'Reto ajeno',
+      state: 'visible',
+      files: [{ name: 'ajeno.txt' }],
+      notes: [{ body: 'Nota ajena' }],
+    });
+    expect(ok(await theirs.owner.get(theirs.path('/challenges'))).ordered).toBe(false);
     const [team] = ok(await theirs.owner.get(theirs.path('/admin/teams')));
     expect(team).toMatchObject({ banned: false, points: 0, awards: [] });
   });

@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import { idSchema, lineSchema, pointsSchema, textSchema } from './common.js';
+import { dateSchema, idSchema, lineSchema, pointsSchema, textSchema } from './common.js';
 import type { TeamStanding } from './teams.js';
+import { normalizeText } from './text.js';
 import { WEB_TEMPLATE_IDS, webTemplateConfigSchema } from './web-templates.js';
 
 export const SUGGESTED_CATEGORIES = [
@@ -69,6 +70,31 @@ export function challengeValue(rule: ScoringRule, solves: number): number {
   return Math.ceil(rule.points - (rule.points - floor) * progress ** 2);
 }
 
+/** Qué hace falta para dar un reto por resuelto. */
+export const SOLVE_RULES = ['any', 'all', 'members'] as const;
+export type SolveRule = (typeof SOLVE_RULES)[number];
+export const solveRuleLabels: Record<SolveRule, string> = {
+  any: 'Basta una respuesta correcta',
+  all: 'Hay que encontrar todas las respuestas',
+  members: 'Responde cada integrante del equipo',
+};
+
+/** Quién puede leer la explicación de cómo se resuelve. */
+export const SOLUTION_TIMES = ['never', 'solved', 'ended', 'always'] as const;
+export type SolutionTime = (typeof SOLUTION_TIMES)[number];
+export const solutionTimeLabels: Record<SolutionTime, string> = {
+  never: 'Solo la organización',
+  solved: 'Quien ya lo resolvió',
+  ended: 'Todos, cuando termine el evento',
+  always: 'Todos, desde el principio',
+};
+
+/** Palabras sueltas. Las repetidas cuentan una vez, aunque cambien tildes o mayúsculas. */
+const wordsSchema = z
+  .array(lineSchema(1, 40))
+  .max(12, 'Usa como máximo 12')
+  .transform((words) => [...new Map(words.map((word) => [normalizeText(word), word])).values()]);
+
 export const ANSWER_KINDS = ['exact', 'pattern'] as const;
 export type AnswerKind = (typeof ANSWER_KINDS)[number];
 
@@ -104,16 +130,33 @@ export const challengeInputSchema = z
     template: z.enum(WEB_TEMPLATE_IDS).nullable(),
     templateConfig: webTemplateConfigSchema.nullable(),
     answers: z.array(answerRuleSchema).max(20, 'Usa como máximo 20 respuestas'),
+    solveRule: z.enum(SOLVE_RULES).default('any'),
     hints: z
       .array(
         z.object({
           id: idSchema.optional(),
+          title: lineSchema(0, 80).default(''),
           content: textSchema(2000).min(1, 'Escribe la pista'),
           cost: pointsSchema,
         }),
       )
       .max(10, 'Usa como máximo 10 pistas'),
+    /** Para abrir una pista hay que haber abierto la anterior. */
+    hintsInOrder: z.boolean().default(false),
     requires: z.array(idSchema).max(20),
+    moduleId: idSchema.nullable().default(null),
+    /** Publicado, pero los participantes lo ven a partir de esta hora. */
+    publishAt: dateSchema.nullable().default(null),
+    /** El que se propone abrir después de resolver este. */
+    nextId: idSchema.nullable().default(null),
+    solution: textSchema(20_000).default(''),
+    solutionTime: z.enum(SOLUTION_TIMES).default('never'),
+    /** Las ven los participantes. */
+    tags: wordsSchema.default([]),
+    /** Qué enseña el reto: solo lo ve la organización, y con ellos se arma el informe. */
+    topics: wordsSchema.default([]),
+    /** A quién se le reconoce la autoría. */
+    credit: lineSchema(0, 120).default(''),
   })
   .superRefine((challenge, ctx) => {
     if (challenge.scoring === 'decreasing' && challenge.minPoints > challenge.points)
@@ -157,6 +200,8 @@ export interface ChallengeCard {
   name: string;
   category: string;
   difficulty: Difficulty;
+  moduleId: string | null;
+  tags: string[];
   /** Puntos que vale ahora. */
   points: number;
   solveCount: number;
@@ -168,6 +213,11 @@ export interface ChallengeCard {
 /** Todo lo que muestra la página de retos. */
 export interface BoardView {
   challenges: ChallengeCard[];
+  modules: { id: string; name: string; description: string }[];
+  /** La organización eligió en qué orden aparecen. */
+  ordered: boolean;
+  /** Cuándo aparece el próximo reto programado. */
+  nextAt: string | null;
   /** Cómo va el equipo de quien pregunta; `null` si no tiene. */
   team: TeamStanding | null;
 }
@@ -181,14 +231,37 @@ export interface ChallengeFile {
 
 export interface ChallengeHint {
   id: string;
+  title: string;
   cost: number;
   unlocked: boolean;
+  /** Antes hay que abrir la anterior. */
+  waits: boolean;
   /** `null` hasta que el equipo la abre. */
   content: string | null;
 }
 
+/** Cuánto lleva el equipo de un reto que pide más de una respuesta. */
+export interface AnswerParts {
+  done: number;
+  total: number;
+  /** Quiénes faltan por responder, si responde cada integrante. */
+  waiting: string[];
+}
+
+export const ratingSchema = z.object({
+  positive: z.boolean('Elige una opción'),
+  comment: textSchema(1000).default(''),
+});
+export type RatingInput = z.input<typeof ratingSchema>;
+
+export interface RatingCount {
+  up: number;
+  down: number;
+}
+
 export interface ChallengeDetail extends ChallengeCard {
   description: string;
+  credit: string;
   connectionInfo: string;
   /** El reto abre una copia web propia para cada equipo. */
   hasWebCopy: boolean;
@@ -198,13 +271,54 @@ export interface ChallengeDetail extends ChallengeCard {
   hints: ChallengeHint[];
   maxAttempts: number | null;
   attemptsLeft: number | null;
+  /** Cuándo podrá volver a responder un equipo que gastó sus intentos. */
+  retryAt: string | null;
   requires: { id: string; name: string; solved: boolean }[];
+  solveRule: SolveRule;
+  /** `null` si basta una respuesta. */
+  parts: AnswerParts | null;
+  /** `null` si quien pregunta todavía no puede leerla o no hay ninguna. */
+  solution: string | null;
+  /** Reto que se propone abrir después de resolver este. */
+  next: { id: string; name: string } | null;
+  /** Lo que opina quien pregunta; `null` si no ha opinado. */
+  rating: z.output<typeof ratingSchema> | null;
+  /** Lo que opinan todos; `null` si no es público. */
+  ratings: RatingCount | null;
 }
 
 export interface AnswerResult {
-  result: 'correct' | 'incorrect' | 'already_solved' | 'test_correct' | 'test_incorrect';
+  result:
+    | 'correct'
+    | 'incorrect'
+    | 'already_solved'
+    /** Es correcta, pero el reto pide más respuestas. */
+    | 'partial'
+    /** Es correcta y ya se había contado. */
+    | 'repeated'
+    | 'test_correct'
+    | 'test_incorrect';
   message: string;
   attemptsLeft: number | null;
+}
+
+/** Cómo quedó una respuesta enviada, también después de que la organización la revise. */
+export const SUBMISSION_RESULTS = ['correct', 'partial', 'incorrect', 'annulled'] as const;
+export type SubmissionResult = (typeof SUBMISSION_RESULTS)[number];
+export const submissionResultLabels: Record<SubmissionResult, string> = {
+  correct: 'Correcta',
+  partial: 'Correcta, faltan otras',
+  incorrect: 'Incorrecta',
+  annulled: 'Anulada',
+};
+
+/** Una respuesta que envió el propio equipo. */
+export interface OwnSubmission {
+  id: string;
+  at: string;
+  by: string;
+  answer: string;
+  result: SubmissionResult;
 }
 
 export interface ChallengeSolve {

@@ -1,30 +1,47 @@
-import type { SubmissionRow } from '@innovaverso/contracts';
+import type { SubmissionResult, SubmissionRow } from '@innovaverso/contracts';
 import { and, desc, eq, ilike, or, type SQL, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from '../core/database.js';
-import { challenges, memberships, solves, submissions, teams } from '../database/schema.js';
+import {
+  challenges,
+  memberships,
+  solves,
+  submissionReviews,
+  submissions,
+  teams,
+} from '../database/schema.js';
 
 const owner = alias(teams, 'owner');
+const { verdict } = submissionReviews;
 
-/** Cuenta como correcta también la respuesta que se dio por buena después. */
-const accepted = sql<boolean>`(${submissions.correct} or ${solves.id} is not null)`;
+/** Con `submissionReviews` unida: las anuladas no cuentan, ni como acierto ni como fallo. */
+export const counts = sql<boolean>`${verdict} is distinct from 'annulled'`;
+/** Con `submissionReviews` unida: era correcta o la organización la dio por buena. */
+export const isRight = sql<boolean>`(${counts} and (${submissions.correct} or ${verdict} is not null))`;
+
+/** Cómo quedó una respuesta. En un reto que pide varias, solo la que lo completó es correcta del todo. */
+const result = sql<SubmissionResult>`case
+  when ${verdict} = 'annulled' then 'annulled'
+  when not ${isRight} then 'incorrect'
+  when ${challenges.solveRule} = 'any' or ${solves.id} is not null then 'correct'
+  else 'partial' end`;
 
 export interface SubmissionFilter {
   eventId: string;
-  result: 'all' | 'correct' | 'incorrect';
-  search: string;
+  result?: 'all' | SubmissionResult;
+  search?: string;
   challengeId?: string | undefined;
   teamId?: string | undefined;
 }
 
-function conditions(filter: SubmissionFilter): SQL | undefined {
-  const like = `%${filter.search.replace(/[\\%_]/g, '\\$&')}%`;
+function conditions({ eventId, result: wanted, search, challengeId, teamId }: SubmissionFilter) {
+  const like = `%${search?.replace(/[\\%_]/g, '\\$&')}%`;
   return and(
-    eq(submissions.eventId, filter.eventId),
-    filter.challengeId ? eq(submissions.challengeId, filter.challengeId) : undefined,
-    filter.teamId ? eq(submissions.teamId, filter.teamId) : undefined,
-    filter.result === 'correct' ? accepted : filter.result === 'incorrect' ? sql`not ${accepted}` : undefined,
-    filter.search
+    eq(submissions.eventId, eventId),
+    challengeId ? eq(submissions.challengeId, challengeId) : undefined,
+    teamId ? eq(submissions.teamId, teamId) : undefined,
+    wanted && wanted !== 'all' ? eq(result, wanted) : undefined,
+    search
       ? or(
           ilike(teams.name, like),
           ilike(challenges.name, like),
@@ -34,6 +51,14 @@ function conditions(filter: SubmissionFilter): SQL | undefined {
       : undefined,
   );
 }
+
+/** El acierto que consiguió esta respuesta, si lo consiguió. */
+const itsSolve = (): SQL =>
+  and(
+    eq(solves.challengeId, submissions.challengeId),
+    eq(solves.teamId, submissions.teamId),
+    eq(solves.submissionId, submissions.id),
+  )!;
 
 export async function listSubmissions(
   tx: Tx,
@@ -49,14 +74,16 @@ export async function listSubmissions(
       person: memberships.displayName,
       challenge: { id: challenges.id, name: challenges.name },
       answer: submissions.answer,
-      correct: accepted,
+      result,
+      reviewer: submissionReviews.reviewer,
       sharedFrom: owner.name,
     })
     .from(submissions)
     .innerJoin(teams, eq(teams.id, submissions.teamId))
     .innerJoin(challenges, eq(challenges.id, submissions.challengeId))
     .innerJoin(memberships, eq(memberships.id, submissions.membershipId))
-    .leftJoin(solves, eq(solves.submissionId, submissions.id))
+    .leftJoin(submissionReviews, eq(submissionReviews.submissionId, submissions.id))
+    .leftJoin(solves, itsSolve())
     .leftJoin(owner, eq(owner.id, submissions.sharedFromTeamId))
     .where(conditions(filter))
     .orderBy(desc(submissions.createdAt), desc(submissions.id))
@@ -72,7 +99,8 @@ export async function countSubmissions(tx: Tx, filter: SubmissionFilter): Promis
     .innerJoin(teams, eq(teams.id, submissions.teamId))
     .innerJoin(challenges, eq(challenges.id, submissions.challengeId))
     .innerJoin(memberships, eq(memberships.id, submissions.membershipId))
-    .leftJoin(solves, eq(solves.submissionId, submissions.id))
+    .leftJoin(submissionReviews, eq(submissionReviews.submissionId, submissions.id))
+    .leftJoin(solves, itsSolve())
     .where(conditions(filter));
   return row!.total;
 }

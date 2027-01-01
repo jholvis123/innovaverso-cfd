@@ -48,6 +48,10 @@ export const CurrentUser = createParamDecorator(
 
 export const staff = (ctx: OrgContext): boolean => isStaff(ctx.member?.role as Role | undefined);
 
+/** El mismo mensaje para un equipo o, si cada quien compite por su cuenta, para la persona. */
+export const forMode = ({ event }: OrgContext, team: string, person: string): string =>
+  event.mode === 'teams' ? team : person;
+
 /** Participa, pero le faltan datos que la organización pide a todas las personas. */
 export const isIncomplete = ({ participant, member, fields }: OrgContext): boolean =>
   participant !== null && missingFields(fields.person, member!.details).length > 0;

@@ -58,6 +58,8 @@ export interface TeamDetail extends TeamCard {
   facts: Fact[];
   people: { id: string; name: string; isCaptain: boolean }[];
   solves: TeamSolve[];
+  /** Cuántos más resolvió, de módulos que quien pregunta no ve. */
+  otherSolves: number;
   awards: TeamAward[];
 }
 
@@ -89,6 +91,8 @@ export interface PersonProfile extends PersonCard {
   facts: Fact[];
   /** Lo que resolvió ella, dentro de su equipo. */
   solves: Omit<TeamSolve, 'by'>[];
-  /** Lo que valen hoy esos retos. */
+  /** Cuántos más resolvió, de módulos que quien pregunta no ve. */
+  otherSolves: number;
+  /** Lo que valen hoy todos ellos. */
   points: number;
 }

@@ -1,25 +1,27 @@
 import {
   type ActivityRow,
   idSchema,
+  matrixQuerySchema,
   type Overview,
   type Page,
   pageQuerySchema,
   type Report,
-  type SubmissionRow,
-  submissionQuerySchema,
+  type SolveMatrix,
+  submissionResultLabels,
 } from '@innovaverso/contracts';
 import { Controller, Get, Header, HttpCode, Param, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { and, asc, count, countDistinct, desc, eq, ilike, min, or } from 'drizzle-orm';
+import { asc, desc, eq, ilike, or } from 'drizzle-orm';
 import type { z } from 'zod';
 import { Access } from '../core/access.js';
 import { Org, type OrgContext } from '../core/context.js';
 import { Database } from '../core/database.js';
-import { auditLog, challenges, memberships, participants, solves, submissions } from '../database/schema.js';
+import { auditLog, memberships, participants } from '../database/schema.js';
 import { ScoreboardService } from '../scoreboard/scoreboard.service.js';
+import { listSubmissions } from '../submissions/list-submissions.js';
 import { toCsv } from './csv.js';
 import { OverviewService } from './overview.service.js';
-import { countSubmissions, listSubmissions } from './submissions.js';
+import { ReportService } from './report.service.js';
 
 const pageSize = 50;
 const maxExport = 100_000;
@@ -32,6 +34,7 @@ export class ReportsController {
   constructor(
     private readonly db: Database,
     private readonly overviews: OverviewService,
+    private readonly reports: ReportService,
     private readonly scoreboard: ScoreboardService,
   ) {}
 
@@ -57,20 +60,6 @@ export class ReportsController {
     @Param('challenge', challengeParam) challenge: string,
   ): Promise<void> {
     return this.overviews.removeRequirements(ctx, challenge);
-  }
-
-  @Get('submissions')
-  submissions(
-    @Org() ctx: OrgContext,
-    @Query({ schema: submissionQuerySchema }) query: z.output<typeof submissionQuerySchema>,
-  ): Promise<Page<SubmissionRow>> {
-    const filter = { ...query, eventId: ctx.event.id };
-    return this.db.org(ctx.org.id, async (tx) => ({
-      items: await listSubmissions(tx, filter, pageSize, (query.page - 1) * pageSize),
-      total: await countSubmissions(tx, filter),
-      page: query.page,
-      pageSize,
-    }));
   }
 
   @Get('activity')
@@ -106,66 +95,37 @@ export class ReportsController {
   }
 
   @Get('report')
-  async report(@Org() ctx: OrgContext): Promise<Report> {
-    const score = await this.scoreboard.score(ctx, true);
-    const { rows, sent, first } = await this.db.org(ctx.org.id, async (tx) => ({
-      rows: await tx
-        .select()
-        .from(challenges)
-        .where(and(eq(challenges.eventId, ctx.event.id), eq(challenges.state, 'visible')))
-        .orderBy(asc(challenges.category), asc(challenges.points)),
-      sent: await tx
-        .select({ id: submissions.challengeId, attempts: count(), tried: countDistinct(submissions.teamId) })
-        .from(submissions)
-        .where(eq(submissions.eventId, ctx.event.id))
-        .groupBy(submissions.challengeId),
-      first: await tx
-        .select({ id: solves.challengeId, at: min(solves.createdAt) })
-        .from(solves)
-        .where(eq(solves.eventId, ctx.event.id))
-        .groupBy(solves.challengeId),
-    }));
-    const total = score.teams.length;
-    const average = (values: number[]) =>
-      values.length === 0 ? 0 : values.reduce((sum, value) => sum + value, 0) / values.length;
-    const list = rows.map(({ id, name, category, difficulty }) => {
-      const numbers = sent.find((row) => row.id === id);
-      const firstAt = first.find((row) => row.id === id)?.at;
-      return {
-        id,
-        name,
-        category,
-        difficulty,
-        solves: score.challenges.get(id)?.solves ?? 0,
-        tried: numbers?.tried ?? 0,
-        attempts: numbers?.attempts ?? 0,
-        firstSolveMinutes: firstAt
-          ? Math.max(0, Math.round((firstAt.getTime() - ctx.event.startsAt.getTime()) / 60_000))
-          : null,
-      };
-    });
-    return {
-      teams: total,
-      challenges: list,
-      divisions: ctx.divisions.map((division) => {
-        const members = score.teams.filter((team) => team.divisionId === division.id);
-        return {
-          name: division.name,
-          teams: members.length,
-          averagePoints: Math.round(average(members.map((team) => team.points))),
-          averageSolves: Math.round(average(members.map((team) => team.solved.length)) * 10) / 10,
-        };
-      }),
-      categories: [...new Set(list.map((row) => row.category))].map((name) => {
-        const own = list.filter((row) => row.category === name);
-        const solved = own.reduce((sum, row) => sum + row.solves, 0);
-        return {
-          name,
-          challenges: own.length,
-          solvedShare: total === 0 ? 0 : Math.round((100 * solved) / (own.length * total)),
-        };
-      }),
-    };
+  report(@Org() ctx: OrgContext): Promise<Report> {
+    return this.reports.report(ctx);
+  }
+
+  @Get('report/matrix')
+  matrix(
+    @Org() ctx: OrgContext,
+    @Query({ schema: matrixQuerySchema }) query: z.output<typeof matrixQuerySchema>,
+  ): Promise<SolveMatrix> {
+    return this.reports.matrix(ctx, query);
+  }
+
+  /** Lo que ganó con cada reto: vacío si no respondió y cero si no acertó. */
+  @Get('report/matrix.csv')
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  @Header('Content-Disposition', 'attachment; filename="quien-resolvio-que.csv"')
+  @Header('Cache-Control', 'private, no-store')
+  async matrixCsv(@Org() ctx: OrgContext): Promise<string> {
+    const { challenges, teams } = await this.reports.matrix(ctx, { all: true });
+    return toCsv(
+      [teamTitle(ctx), 'División', 'Puntos', ...challenges.map((challenge) => challenge.name)],
+      teams.map((team) => [
+        team.name,
+        divisionName(ctx, team.divisionId),
+        team.points,
+        ...team.results.map((result, index) => {
+          if (result === 'solved') return challenges[index]!.points;
+          return result === 'tried' ? 0 : '';
+        }),
+      ]),
+    );
   }
 
   @Get('report/results.csv')
@@ -183,11 +143,11 @@ export class ReportsController {
         .orderBy(asc(memberships.displayName)),
     );
     return toCsv(
-      ['Puesto', 'Equipo', 'División', 'Personas', 'Puntos', 'Retos resueltos', 'Último acierto'],
+      ['Puesto', teamTitle(ctx), 'División', 'Personas', 'Puntos', 'Retos resueltos', 'Último acierto'],
       score.teams.map((team) => [
         team.position ?? '',
         team.name,
-        ctx.divisions.find((division) => division.id === team.divisionId)?.name ?? '',
+        divisionName(ctx, team.divisionId),
         people
           .filter((person) => person.teamId === team.id)
           .map((person) => person.name)
@@ -205,22 +165,27 @@ export class ReportsController {
   @Header('Cache-Control', 'private, no-store')
   async submissionsCsv(@Org() ctx: OrgContext): Promise<string> {
     const rows = await this.db.org(ctx.org.id, (tx) =>
-      listSubmissions(tx, { eventId: ctx.event.id, result: 'all', search: '' }, maxExport),
+      listSubmissions(tx, { eventId: ctx.event.id }, maxExport),
     );
     return toCsv(
-      ['Fecha', 'Equipo', 'Persona', 'Reto', 'Respuesta', 'Resultado', 'Respuesta de'],
+      ['Fecha', teamTitle(ctx), 'Persona', 'Reto', 'Respuesta', 'Resultado', 'Corregida por', 'Respuesta de'],
       rows.map((row) => [
         localTime(ctx, new Date(row.at)),
         row.team.name,
         row.person,
         row.challenge.name,
         row.answer,
-        row.correct ? 'Correcta' : 'Incorrecta',
+        submissionResultLabels[row.result],
+        row.reviewer ?? '',
         row.sharedFrom ?? '',
       ]),
     );
   }
 }
+
+const teamTitle = (ctx: OrgContext) => (ctx.event.mode === 'teams' ? 'Equipo' : 'Participante');
+const divisionName = (ctx: OrgContext, id: string | null) =>
+  ctx.divisions.find((division) => division.id === id)?.name ?? '';
 
 /** Fecha en la zona horaria de la organización, en un formato que las hojas de cálculo reconocen. */
 const localTime = (ctx: OrgContext, date: Date): string =>
