@@ -23,7 +23,7 @@ import { ActionBar } from './action-bar';
 import { AdminHeading } from './admin-heading';
 import { ChallengeForm, type OtherChallenge } from './challenge-form';
 import { ChallengePreview } from './challenge-preview';
-import { applyTemplate, type ChangeChallenge, toInput, toValues } from './challenge-values';
+import { type ChangeChallenge, toInput, toValues } from './challenge-values';
 
 const doneText: Record<ChallengeState, string> = {
   draft: 'Borrador guardado',
@@ -53,7 +53,7 @@ export function ChallengeEditor(props: { challenge: AdminChallenge | null; other
   const state = saved?.state ?? 'draft';
 
   const change: ChangeChallenge = (changes) => {
-    draft.change(changes.template === undefined ? changes : applyTemplate(values, changes.template));
+    draft.change(changes);
     setErrors({});
   };
 
@@ -163,12 +163,7 @@ export function ChallengeEditor(props: { challenge: AdminChallenge | null; other
             </div>
           )}
         </form>
-        <ChallengePreview
-          values={values}
-          files={[...files, ...waiting]}
-          solves={solves}
-          savedId={saved?.template === values.template ? saved?.id : undefined}
-        />
+        <ChallengePreview values={values} files={[...files, ...waiting]} solves={solves} />
       </div>
       <ActionBar
         error={problem}

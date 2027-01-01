@@ -2,9 +2,9 @@
 
 import { ACCENTS, type Accent, accentLabels, THEMES, type Theme, themeLabels } from '@innovaverso/contracts';
 import { ImageUp } from 'lucide-react';
-import { useId } from 'react';
 import { changeColor } from '@/components/effects/change-color';
 import { Choices, FieldError } from '@/components/ui/field';
+import { FilePicker } from '@/components/ui/file-picker';
 import { useBrand } from './theme';
 
 export function AccentChoices({ value, onChange }: { value: Accent; onChange: (accent: Accent) => void }) {
@@ -59,33 +59,18 @@ export function LogoInput(props: {
   disabled?: boolean;
 }) {
   const { fileName, onPick, error, disabled } = props;
-  const id = useId();
   return (
     <div>
       <div className="mb-1.5 font-bold">Logotipo</div>
-      <label
-        htmlFor={id}
-        className="flex min-h-13 items-center justify-center gap-2.5 rounded-[10px] border border-field border-dashed px-4 font-semibold hover:border-accent has-disabled:opacity-50 has-focus-visible:outline-2 has-focus-visible:outline-offset-3 has-focus-visible:outline-accent"
+      <FilePicker
+        icon={<ImageUp aria-hidden className="size-5 flex-none" />}
+        accept={accepted.join(',')}
+        disabled={disabled}
+        onPick={onPick}
+        hint="PNG, JPG o WebP, de hasta 2 MB. Mejor con fondo transparente."
       >
-        <ImageUp aria-hidden className="size-5 flex-none" />
-        <span className="min-w-0 wrap-anywhere">{fileName ?? 'Elegir una imagen'}</span>
-        <input
-          id={id}
-          type="file"
-          accept={accepted.join(',')}
-          disabled={disabled}
-          className="sr-only"
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            // Permite volver a elegir el mismo archivo después de un error.
-            event.target.value = '';
-            if (file) onPick(file);
-          }}
-        />
-      </label>
-      <p className="mt-1.5 text-muted text-note">
-        PNG, JPG o WebP, de hasta 2 MB. Mejor con fondo transparente.
-      </p>
+        {fileName ?? 'Elegir una imagen'}
+      </FilePicker>
       <FieldError>{error}</FieldError>
     </div>
   );

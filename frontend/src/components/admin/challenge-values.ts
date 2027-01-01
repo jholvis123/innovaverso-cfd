@@ -2,11 +2,15 @@ import {
   type AdminChallenge,
   type AnswerRule,
   type ChallengeInput,
+  type ChallengeKind,
   type ChallengeState,
   type Difficulty,
   findWebTemplate,
+  opensCopy,
   type Scoring,
+  type UploadedSite,
   type WebTemplateId,
+  webTemplates,
 } from '@innovaverso/contracts';
 import { toNumber } from '@/lib/number';
 
@@ -21,8 +25,11 @@ export interface ChallengeValues {
   minPoints: string;
   decay: string;
   maxAttempts: string;
+  /** Decide cuáles de los datos que siguen se usan. */
+  kind: ChallengeKind;
+  site: UploadedSite | null;
   connectionInfo: string;
-  template: WebTemplateId | null;
+  template: WebTemplateId;
   siteName: string;
   intro: string;
   answers: (AnswerRule & { key: number })[];
@@ -51,8 +58,10 @@ export function toValues(challenge: AdminChallenge | null): ChallengeValues {
       minPoints: '50',
       decay: '10',
       maxAttempts: '',
+      kind: 'question',
+      site: null,
       connectionInfo: '',
-      template: null,
+      template: webTemplates[0]!.id,
       siteName: '',
       intro: '',
       answers: [newAnswer()],
@@ -70,8 +79,10 @@ export function toValues(challenge: AdminChallenge | null): ChallengeValues {
     minPoints: String(challenge.minPoints),
     decay: String(challenge.decay),
     maxAttempts: challenge.maxAttempts === null ? '' : String(challenge.maxAttempts),
+    kind: challenge.kind,
+    site: challenge.site,
     connectionInfo: challenge.connectionInfo,
-    template: challenge.template,
+    template: challenge.template ?? webTemplates[0]!.id,
     siteName: templateConfig?.siteName ?? '',
     intro: templateConfig?.intro ?? '',
     answers: answers.length > 0 ? answers.map((answer) => ({ ...answer, key: newKey() })) : [newAnswer()],
@@ -80,8 +91,12 @@ export function toValues(challenge: AdminChallenge | null): ChallengeValues {
   };
 }
 
+/** La respuesta va escondida en la copia de cada equipo: no hace falta escribirla. */
+export const answerInCopy = ({ kind, site }: ChallengeValues): boolean =>
+  kind === 'template' || (kind === 'site' && Boolean(site?.personal));
+
 export function toInput(values: ChallengeValues, state: ChallengeState): ChallengeInput {
-  const { template, scoring } = values;
+  const { kind, scoring } = values;
   const points = toNumber(values.points);
   const decreasing = scoring === 'decreasing';
   // Un borrador puede guardarse sin respuesta: solo cuentan las que se empezaron a escribir.
@@ -98,10 +113,14 @@ export function toInput(values: ChallengeValues, state: ChallengeState): Challen
     minPoints: decreasing ? toNumber(values.minPoints) : points,
     decay: decreasing ? toNumber(values.decay) : 10,
     maxAttempts: values.maxAttempts.trim() === '' ? null : toNumber(values.maxAttempts),
-    connectionInfo: template ? '' : values.connectionInfo,
-    template,
-    templateConfig: template ? { siteName: values.siteName, intro: values.intro } : null,
-    answers: template ? [] : answers.map(({ kind, value, tolerant }) => ({ kind, value, tolerant })),
+    kind,
+    siteId: kind === 'site' ? (values.site?.id ?? null) : null,
+    connectionInfo: kind === 'server' ? values.connectionInfo : '',
+    template: kind === 'template' ? values.template : null,
+    templateConfig: kind === 'template' ? { siteName: values.siteName, intro: values.intro } : null,
+    answers: answerInCopy(values)
+      ? []
+      : answers.map(({ kind, value, tolerant }) => ({ kind, value, tolerant })),
     hints: values.hints.map(({ id, content, cost }) => ({
       ...(id && { id }),
       content,
@@ -111,26 +130,25 @@ export function toInput(values: ChallengeValues, state: ChallengeState): Challen
   };
 }
 
-/** Lo que propone una plantilla web. */
+/** Lo que trae un sitio listo para usar. */
 const templateTexts = (id: WebTemplateId) => {
   const { description, points, difficulty, hints, config } = findWebTemplate(id);
   return { description, points: String(points), difficulty, hints, ...config };
 };
 
-/** Elige una plantilla. Trae sus textos, salvo que la persona ya haya escrito los suyos. */
-export function applyTemplate(values: ChallengeValues, id: WebTemplateId | null): Partial<ChallengeValues> {
-  const previous = values.template && templateTexts(values.template);
-  const untouched = previous
-    ? values.description === previous.description &&
-      values.hints.map((hint) => hint.content).join() === previous.hints.join()
-    : values.description === '' && values.hints.length === 0;
-  if (!untouched) return { template: id };
-  if (!id) return { template: null, description: '', hints: [] };
-  const { hints, ...texts } = templateTexts(id);
-  return {
-    ...texts,
-    template: id,
-    category: values.category || 'Web',
-    hints: hints.map((content) => ({ ...newHint(), content })),
-  };
+/** Elige el tipo de reto. Un sitio listo trae sus textos, salvo que la persona ya haya escrito los suyos. */
+export function chooseKind(
+  values: ChallengeValues,
+  kind: ChallengeKind,
+  template = values.template,
+): Partial<ChallengeValues> {
+  const before = values.kind === 'template' ? templateTexts(values.template) : { description: '', hints: [] };
+  const untouched =
+    values.description === before.description &&
+    values.hints.map((hint) => hint.content).join() === before.hints.join();
+  const choice = { kind, template, category: values.category || (opensCopy(kind) ? 'Web' : '') };
+  if (!untouched) return choice;
+  if (kind !== 'template') return { ...choice, description: '', hints: [] };
+  const { hints, ...texts } = templateTexts(template);
+  return { ...choice, ...texts, hints: hints.map((content) => ({ ...newHint(), content })) };
 }

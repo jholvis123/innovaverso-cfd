@@ -11,9 +11,9 @@ function useUnsavedWarning(unsaved: boolean): void {
     const onLeave = (event: BeforeUnloadEvent) => event.preventDefault();
     const onClick = (event: MouseEvent) => {
       const link = (event.target as Element).closest('a');
-      const opensHere =
-        !link?.target && !link?.download && !event.ctrlKey && !event.metaKey && !event.shiftKey;
-      if (!link?.href || !opensHere || window.confirm(question)) return;
+      if (!link?.href) return;
+      const staysHere = link.target || link.hasAttribute('download');
+      if (staysHere || event.ctrlKey || event.metaKey || event.shiftKey || window.confirm(question)) return;
       event.preventDefault();
       event.stopPropagation();
     };

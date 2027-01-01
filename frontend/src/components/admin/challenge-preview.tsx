@@ -1,15 +1,17 @@
 'use client';
 
 import {
-  type AnswerResult,
   type AnswerTest,
+  type AnswerTestInput,
   challengeValue,
   difficultyLabels,
   findWebTemplate,
   formatNumber,
   formatSize,
+  opensCopy,
   plural,
   type WebCopy,
+  type WebTemplateId,
 } from '@innovaverso/contracts';
 import { ExternalLink } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
@@ -17,6 +19,7 @@ import { TilePreview } from '@/components/challenges/challenge-tile';
 import { celebrate } from '@/components/effects/celebrate';
 import { useOrg, useOrgPath } from '@/components/org-context';
 import { Button } from '@/components/ui/button';
+import { Details } from '@/components/ui/details';
 import { Field, Input } from '@/components/ui/field';
 import { Markdown } from '@/components/ui/markdown';
 import { Notice } from '@/components/ui/notice';
@@ -24,19 +27,17 @@ import { PanelTitle } from '@/components/ui/panel';
 import { api } from '@/lib/api';
 import { toNumber } from '@/lib/number';
 import { useSubmit } from '@/lib/use-submit';
-import { type ChallengeValues, toInput } from './challenge-values';
+import { answerInCopy, type ChallengeValues, toInput } from './challenge-values';
 
 /** El reto como lo verán los participantes, y una forma de probar la respuesta antes de publicarlo. */
 export function ChallengePreview(props: {
   values: ChallengeValues;
   files: { name: string; size: number }[];
   solves: number;
-  /** El reto guardado, si su copia web se puede abrir. */
-  savedId: string | undefined;
 }) {
-  const { values, files, solves, savedId } = props;
+  const { values, files, solves } = props;
   const { event } = useOrg();
-  const { name, category, difficulty, scoring, description, connectionInfo, template, hints } = values;
+  const { name, category, difficulty, scoring, description, kind, connectionInfo, hints } = values;
   const [points, minPoints, decay] = [values.points, values.minPoints, values.decay].map(
     (text) => toNumber(text) || 0,
   ) as [number, number, number];
@@ -63,8 +64,13 @@ export function ChallengePreview(props: {
           {category.trim() || 'Categoría'}, dificultad {difficultyLabels[difficulty].toLowerCase()}
         </div>
         <Markdown className="mt-1.5">{description || 'Aquí va el enunciado.'}</Markdown>
-        {connectionInfo && !template && (
+        {kind === 'server' && connectionInfo && (
           <Markdown className="mt-3 font-mono text-note">{connectionInfo}</Markdown>
+        )}
+        {opensCopy(kind) && (
+          <p className="mt-3">
+            <strong className="font-bold">Sitio del reto.</strong> Cada equipo abre aquí su propia copia.
+          </p>
         )}
         {files.map((file) => (
           <p key={file.name} className="mt-3 font-mono text-note wrap-anywhere">
@@ -85,95 +91,87 @@ export function ChallengePreview(props: {
           </p>
         )}
       </div>
-      <div className="border-line border-t pt-5">
-        {template ? <TestSite values={values} savedId={savedId} /> : <TestRules values={values} />}
+      <div className="flex flex-col gap-4 border-line border-t pt-5">
+        <TestChallenge values={values} />
       </div>
     </section>
   );
 }
 
-/** Prueba las respuestas del formulario, aunque todavía no estén guardadas. */
-function TestRules({ values }: { values: ChallengeValues }) {
+/** Prueba lo que hay en el formulario, aunque todavía no esté guardado. */
+function TestChallenge({ values }: { values: ChallengeValues }) {
   const path = useOrgPath();
+  const { kind, site, template } = values;
+  if (kind === 'site' && !site)
+    return <p className="text-muted">Cuando subas tu página, aquí podrás abrir una copia y probarla.</p>;
   const { answers } = toInput(values, 'draft');
+  const inCopy = answerInCopy(values);
   return (
-    <TestForm
-      key={JSON.stringify(answers)}
-      label="Prueba la respuesta como un participante"
-      onTest={async (answer) =>
-        answers.length === 0
-          ? { correct: false, message: 'Primero escribe la respuesta correcta en el formulario.' }
-          : api.post<AnswerTest>(`${path}/admin/challenges/test`, { answers, answer })
-      }
-    />
+    <>
+      {kind === 'template' && <Solution template={template} />}
+      {opensCopy(kind) && <TestCopy values={values} />}
+      <TestForm
+        key={JSON.stringify([kind, answers])}
+        label={inCopy ? 'Prueba la respuesta que encontraste' : 'Prueba la respuesta como un participante'}
+        onTest={async (answer) =>
+          !inCopy && answers.length === 0
+            ? { correct: false, message: 'Primero escribe la respuesta correcta en el formulario.' }
+            : api.post<AnswerTest>(`${path}/admin/challenges/test`, {
+                answers,
+                answer,
+                inCopy,
+              } satisfies AnswerTestInput)
+        }
+      />
+    </>
   );
 }
 
-/** Abre una copia de prueba del sitio guardado y comprueba su respuesta. */
-function TestSite({ values, savedId }: { values: ChallengeValues; savedId: string | undefined }) {
+const Solution = ({ template }: { template: WebTemplateId }) => (
+  <Details summary="Cómo se resuelve">
+    <ol className="mt-1 flex list-decimal flex-col gap-2 pl-5">
+      {findWebTemplate(template).solution.map((step) => (
+        <li key={step}>
+          <Markdown>{step}</Markdown>
+        </li>
+      ))}
+    </ol>
+  </Details>
+);
+
+function TestCopy({ values }: { values: ChallengeValues }) {
   const path = useOrgPath();
   const [url, setUrl] = useState('');
   const open = useSubmit(async () => {
-    const copy = await api.post<WebCopy>(`${path}/challenges/${savedId}/copy`);
+    const { kind, siteId, template, templateConfig } = toInput(values, 'draft');
+    const content = { kind, siteId, template, templateConfig };
+    const copy = await api.post<WebCopy>(`${path}/admin/challenges/test/copy`, content);
     setUrl(copy.url);
     window.open(copy.url, '_blank', 'noreferrer');
   });
-  const { solution } = findWebTemplate(values.template!);
   return (
-    <div className="flex flex-col gap-4">
-      <details>
-        <summary className="min-h-11 content-center font-semibold underline decoration-field underline-offset-[5px]">
-          Cómo se resuelve
-        </summary>
-        <ol className="mt-1 flex list-decimal flex-col gap-2 pl-5">
-          {solution.map((step) => (
-            <li key={step}>
-              <Markdown>{step}</Markdown>
-            </li>
-          ))}
-        </ol>
-      </details>
-      {savedId ? (
-        <>
-          <div>
-            <Button size="sm" onClick={open.run} pending={open.pending}>
-              <ExternalLink aria-hidden className="size-4.5" />
-              Abrir una copia de prueba
-            </Button>
-            {url && (
-              <a
-                href={url}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-2 block font-mono text-note wrap-anywhere"
-              >
-                {url}
-              </a>
-            )}
-            {open.error && (
-              <Notice tone="bad" className="mt-3">
-                {open.error.message}
-              </Notice>
-            )}
-          </div>
-          <TestForm
-            label="Prueba la respuesta que encontraste"
-            onTest={async (answer) => {
-              const { result, message } = await api.post<AnswerResult>(
-                `${path}/challenges/${savedId}/answer`,
-                {
-                  answer,
-                },
-              );
-              return { correct: result === 'test_correct', message };
-            }}
-          />
-        </>
-      ) : (
-        <p className="text-muted">
-          Cada equipo recibe una respuesta distinta, así que no hace falta escribirla. Guarda el reto para
-          abrir una copia y probarlo.
-        </p>
+    <div>
+      <Button size="sm" onClick={open.run} pending={open.pending}>
+        <ExternalLink aria-hidden className="size-4.5" />
+        Abrir una copia de prueba
+      </Button>
+      <p className="mt-1.5 text-muted text-note">
+        Se abre como está ahora en el formulario, y cada vez empieza de nuevo.
+      </p>
+      {url && (
+        <a
+          href={url}
+          target="_blank"
+          rel="noreferrer"
+          className="mt-2 block font-mono text-note wrap-anywhere"
+        >
+          {url}
+        </a>
+      )}
+      {open.error && (
+        <Notice tone="bad" className="mt-3">
+          {Object.values(open.error.fields)[0] ?? open.error.message}
+        </Notice>
       )}
     </div>
   );

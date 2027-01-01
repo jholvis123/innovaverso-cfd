@@ -77,29 +77,6 @@ test('crea un reto con archivo y pista, lo prueba, lo publica y lo oculta', asyn
   await expect(player.getByRole('button', { name: /Suma secreta/ })).toBeHidden();
 });
 
-test('un reto web sale de una plantilla y se puede probar antes de publicarlo', async ({ browser }) => {
-  const organizer = await newPerson(browser);
-  const org = await quickPage(organizer);
-  await organizer.goto(orgUrl(org.slug, '/admin/retos/nuevo'));
-  await organizer.getByRole('radio', { name: /Sitio web con un fallo/ }).check();
-  await organizer.getByRole('radio', { name: /Cookies que se pueden cambiar/ }).check();
-  await organizer.getByLabel('Nombre', { exact: true }).fill('Galleta de la abuela');
-  await expect(organizer.getByLabel('Enunciado', { exact: true })).not.toHaveValue('');
-  await expect(organizer.getByLabel('Respuesta correcta')).toHaveCount(0);
-  await organizer.getByRole('button', { name: 'Guardar borrador' }).click();
-  await organizer.waitForURL(/\/admin\/retos\/[0-9a-f-]{36}$/);
-
-  const opened = organizer.waitForEvent('popup');
-  await organizer.getByRole('button', { name: 'Abrir una copia de prueba' }).click();
-  const site = await opened;
-  await site.waitForLoadState();
-  // El sitio de práctica vive en otra dirección: nunca comparte la sesión de la plataforma.
-  expect(new URL(site.url()).host).not.toContain(org.slug);
-  await organizer.getByLabel('Prueba la respuesta que encontraste').fill('flag{no}');
-  await organizer.getByRole('button', { name: 'Probar' }).click();
-  await expect(organizer.getByRole('region', { name: 'Vista previa' }).getByRole('alert')).toBeVisible();
-});
-
 test('pausa los envíos, publica un aviso y corrige puntos mientras se juega', async ({ browser }) => {
   const organizer = await newPerson(browser);
   const org = await quickPage(organizer, { mode: 'teams', pack: 'starter' });

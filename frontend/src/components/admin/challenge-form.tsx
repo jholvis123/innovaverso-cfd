@@ -3,6 +3,7 @@
 import {
   type AdminChallengeRow,
   type ChallengeFile,
+  challengeKindLabels,
   challengeValue,
   DIFFICULTIES,
   type Difficulty,
@@ -12,25 +13,21 @@ import {
   SCORINGS,
   SUGGESTED_CATEGORIES,
   scoringLabels,
-  webTemplates,
 } from '@innovaverso/contracts';
 import { Paperclip, X } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useOrg } from '@/components/org-context';
 import { Button, IconButton } from '@/components/ui/button';
+import { Details } from '@/components/ui/details';
 import { ConfirmButton } from '@/components/ui/dialog';
 import { Checkbox, Choices, Field, FieldError, Input, Select, Textarea } from '@/components/ui/field';
+import { FilePicker } from '@/components/ui/file-picker';
 import { toNumber } from '@/lib/number';
 import { useSubmit } from '@/lib/use-submit';
-import { type ChallengeValues, type ChangeChallenge, newAnswer, newHint } from './challenge-values';
+import { KindChoices, KindFields, type SectionProps } from './challenge-kind';
+import { answerInCopy, type ChallengeValues, newAnswer, newHint } from './challenge-values';
 
 export type OtherChallenge = Pick<AdminChallengeRow, 'id' | 'name' | 'category'>;
-
-interface SectionProps {
-  values: ChallengeValues;
-  change: ChangeChallenge;
-  errors: Record<string, string>;
-}
 
 const pair = 'grid gap-x-4 gap-y-5 sm:grid-cols-2';
 
@@ -38,34 +35,19 @@ export function ChallengeForm(
   props: SectionProps & { others: OtherChallenge[]; isNew: boolean } & FilesProps,
 ) {
   const { values, change, errors, others, isNew, ...files } = props;
-  const { template } = values;
   const section = { values, change, errors };
   const categories = [...new Set([...others.map((item) => item.category), ...SUGGESTED_CATEGORIES])];
   const listId = useId();
   return (
     <>
-      {isNew && (
-        <Choices
-          legend="Qué tipo de reto es"
-          stacked
-          value={template ? 'site' : 'own'}
-          onChange={(kind) => change({ template: kind === 'site' ? webTemplates[0]!.id : null })}
-          options={[
-            {
-              value: 'own',
-              label: 'Pregunta o archivo',
-              detail: 'Tú escribes el enunciado y la respuesta. Puedes añadir archivos.',
-            },
-            {
-              value: 'site',
-              label: 'Sitio web con un fallo',
-              detail:
-                'Eliges una plantilla y cada equipo recibe su propia copia del sitio, con una respuesta distinta.',
-            },
-          ]}
-        />
+      {isNew ? (
+        <KindChoices {...section} />
+      ) : (
+        <Details summary={`Tipo de reto: ${challengeKindLabels[values.kind].toLowerCase()}`}>
+          <KindChoices {...section} />
+        </Details>
       )}
-      {template && <SiteFields {...section} />}
+      <KindFields {...section} />
       <Field label="Nombre" error={errors.name}>
         <Input
           value={values.name}
@@ -112,41 +94,11 @@ export function ChallengeForm(
           onChange={(event) => change({ description: event.target.value })}
         />
       </Field>
-      {!template && <Answers {...section} />}
+      {!answerInCopy(values) && (values.kind !== 'site' || values.site) && <Answers {...section} />}
       <Points {...section} />
       <Hints {...section} />
       <Files {...files} />
       <MoreOptions {...section} others={others} />
-    </>
-  );
-}
-
-function SiteFields({ values, change, errors }: SectionProps) {
-  return (
-    <>
-      <Choices
-        legend="Plantilla del sitio"
-        stacked
-        value={values.template!}
-        onChange={(template) => change({ template })}
-        options={webTemplates.map(({ id, name, summary, difficulty }) => ({
-          value: id,
-          label: name,
-          detail: `${summary} Dificultad ${difficultyLabels[difficulty].toLowerCase()}.`,
-        }))}
-      />
-      <div className={pair}>
-        <Field
-          label="Nombre del sitio"
-          hint="Es inventado: se ve en la cabecera del sitio."
-          error={errors['templateConfig.siteName']}
-        >
-          <Input value={values.siteName} onChange={(event) => change({ siteName: event.target.value })} />
-        </Field>
-        <Field label="Texto de bienvenida del sitio" error={errors['templateConfig.intro']}>
-          <Input value={values.intro} onChange={(event) => change({ intro: event.target.value })} />
-        </Field>
-      </div>
     </>
   );
 }
@@ -350,7 +302,6 @@ const maxFiles = 10;
 const maxFileSize = 100 * 1024 * 1024;
 
 function Files({ files, waiting, onAddFile, onRemoveFile, onRemoveWaiting }: FilesProps) {
-  const id = useId();
   const [problem, setProblem] = useState('');
   const add = useSubmit(onAddFile);
   const pick = (file: File) => {
@@ -387,27 +338,15 @@ function Files({ files, waiting, onAddFile, onRemoveFile, onRemoveWaiting }: Fil
         </ul>
       )}
       {files.length + waiting.length < maxFiles && (
-        <label
-          htmlFor={id}
-          className="flex min-h-13 items-center justify-center gap-2.5 rounded-[10px] border border-field border-dashed px-4 font-semibold hover:border-accent has-disabled:opacity-50 has-focus-visible:outline-2 has-focus-visible:outline-offset-3 has-focus-visible:outline-accent"
+        <FilePicker
+          icon={<Paperclip aria-hidden className="size-4.5 flex-none" />}
+          disabled={add.pending}
+          onPick={pick}
+          hint={`Hasta ${maxFiles} archivos de 100 MB cada uno.`}
         >
-          <Paperclip aria-hidden className="size-4.5 flex-none" />
-          <span role="status">{add.pending ? 'Subiendo el archivo…' : 'Añadir un archivo'}</span>
-          <input
-            id={id}
-            type="file"
-            disabled={add.pending}
-            className="sr-only"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              // Permite volver a elegir el mismo archivo después de un error.
-              event.target.value = '';
-              if (file) pick(file);
-            }}
-          />
-        </label>
+          {add.pending ? 'Subiendo el archivo…' : 'Añadir un archivo'}
+        </FilePicker>
       )}
-      <p className="mt-1.5 text-muted text-note">Hasta {maxFiles} archivos de 100 MB cada uno.</p>
       <FieldError>{problem || add.error?.message}</FieldError>
     </div>
   );
@@ -423,16 +362,17 @@ const FileRow = (props: { name: string; size: number; children: React.ReactNode 
 
 /** Lo que la mayoría de los retos no necesita. */
 function MoreOptions({ values, change, errors, others }: SectionProps & { others: OtherChallenge[] }) {
-  const { requires, maxAttempts, connectionInfo, template } = values;
-  const inUse = requires.length > 0 || maxAttempts !== '' || (connectionInfo !== '' && !template);
-  const invalid = Object.keys(errors).some((name) => /^(requires|maxAttempts|connectionInfo)/.test(name));
+  const { requires, maxAttempts } = values;
+  const inUse = requires.length > 0 || maxAttempts !== '';
+  const invalid = Object.keys(errors).some((name) => /^(requires|maxAttempts)/.test(name));
   const [open, setOpen] = useState(inUse);
   const free = others.filter((item) => !requires.includes(item.id));
   return (
-    <details open={open || invalid} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className="min-h-11 content-center font-semibold underline decoration-field underline-offset-[5px]">
-        Más opciones
-      </summary>
+    <Details
+      summary="Más opciones"
+      open={open || invalid}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
       <div className="mt-3 flex flex-col gap-5">
         <Field
           label="Se abre al resolver"
@@ -486,23 +426,7 @@ function MoreOptions({ values, change, errors, others }: SectionProps & { others
             className="max-w-40"
           />
         </Field>
-        {!template && (
-          <Field
-            label="Dirección o instrucciones para conectarse"
-            hint="Solo si el reto está en otro servidor tuyo. Se muestra tal cual, con un botón para copiarlo."
-            error={errors.connectionInfo}
-          >
-            <Input
-              value={connectionInfo}
-              onChange={(event) => change({ connectionInfo: event.target.value })}
-              placeholder="nc retos.miorganizacion.com 9001"
-              autoComplete="off"
-              spellCheck={false}
-              className="font-mono"
-            />
-          </Field>
-        )}
       </div>
-    </details>
+    </Details>
   );
 }

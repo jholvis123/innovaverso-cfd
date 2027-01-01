@@ -4,6 +4,7 @@ import {
   type AdminChallengeRow,
   CHALLENGE_STATES,
   type ChallengeState,
+  challengeKindLabels,
   challengeStateLabels,
   difficultyLabels,
   formatNumber,
@@ -219,7 +220,8 @@ export function ChallengeTable({ initial, teams }: { initial: AdminChallengeRow[
                     </Link>
                     <span className="block pb-1 text-muted text-note">
                       {challenge.category}
-                      {challenge.template && ', con copia web'}
+                      {challenge.kind !== 'question' &&
+                        `, ${challengeKindLabels[challenge.kind].toLowerCase()}`}
                       <span className="block sm:hidden">
                         {plural(challenge.points, 'punto', 'puntos')},{' '}
                         {plural(challenge.solves, 'acierto', 'aciertos')}

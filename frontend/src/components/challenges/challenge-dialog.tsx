@@ -21,10 +21,11 @@ import { celebrate } from '@/components/effects/celebrate';
 import { useOrg, useOrgPath } from '@/components/org-context';
 import { Button, ButtonAnchor, ButtonLink } from '@/components/ui/button';
 import { CopyButton } from '@/components/ui/copy-button';
-import { Dialog } from '@/components/ui/dialog';
+import { ConfirmButton, Dialog } from '@/components/ui/dialog';
 import { Field, Input, Segments } from '@/components/ui/field';
 import { Markdown } from '@/components/ui/markdown';
 import { Notice } from '@/components/ui/notice';
+import { useToast } from '@/components/ui/toast';
 import { ApiError, api } from '@/lib/api';
 import { formatAgo } from '@/lib/time';
 import { useNow } from '@/lib/use-now';
@@ -172,13 +173,8 @@ function Statement(props: {
   return (
     <>
       {detail.description && <Markdown className="my-5 text-lg">{detail.description}</Markdown>}
-      {detail.connectionInfo && (
-        <Row>
-          <Markdown className="min-w-0 flex-1 font-mono">{detail.connectionInfo}</Markdown>
-          <CopyButton text={detail.connectionInfo} />
-        </Row>
-      )}
-      {detail.hasWebCopy && <WebSite id={challenge.id} />}
+      {detail.connectionInfo && <Connection text={detail.connectionInfo} />}
+      {detail.hasWebCopy && <WebSite id={challenge.id} canReset={detail.canReset} />}
       {detail.files.map((file) => (
         <Row key={file.id}>
           <span className="min-w-0 flex-1 font-mono wrap-anywhere">{file.name}</span>
@@ -235,14 +231,35 @@ function Locked(props: { requires: ChallengeDetail['requires']; onGo: (id: strin
   );
 }
 
+/** Un reto que está en otro servidor: una dirección que se abre o instrucciones que se copian. */
+function Connection({ text }: { text: string }) {
+  const url = /^https?:\/\/\S+$/.test(text) ? text : undefined;
+  return (
+    <Row>
+      <Markdown className="min-w-0 flex-1 basis-60 font-mono wrap-anywhere">{text}</Markdown>
+      <CopyButton text={text} />
+      {url && (
+        <ButtonAnchor size="sm" look="primary" href={url} target="_blank" rel="noreferrer">
+          <ExternalLink aria-hidden className="size-4.5" />
+          Abrir la página
+        </ButtonAnchor>
+      )}
+    </Row>
+  );
+}
+
 /** Abre la copia del sitio que le toca a este equipo. */
-function WebSite({ id }: { id: string }) {
+function WebSite({ id, canReset }: { id: string; canReset: boolean }) {
   const path = useOrgPath();
+  const toast = useToast();
   const [url, setUrl] = useState('');
-  const open = useSubmit(async () => {
-    const copy = await api.post<WebCopy>(`${path}/challenges/${id}/copy`);
+  const request = async (action: 'copy' | 'copy/reset') => {
+    const copy = await api.post<WebCopy>(`${path}/challenges/${id}/${action}`);
     setUrl(copy.url);
-    window.open(copy.url, '_blank', 'noreferrer');
+    return copy.url;
+  };
+  const open = useSubmit(async () => {
+    window.open(await request('copy'), '_blank', 'noreferrer');
   });
   return (
     <>
@@ -259,6 +276,20 @@ function WebSite({ id }: { id: string }) {
           )}
         </span>
         {url && <CopyButton text={url} />}
+        {canReset && (
+          <ConfirmButton
+            danger={false}
+            title="¿Empezar de nuevo?"
+            description="Se borra todo lo que tu equipo hizo en su copia del sitio. La dirección y la respuesta no cambian."
+            confirm="Empezar de nuevo"
+            onConfirm={async () => {
+              await request('copy/reset');
+              toast('La copia está como al principio');
+            }}
+          >
+            Reiniciar
+          </ConfirmButton>
+        )}
         <Button size="sm" look={url ? 'plain' : 'primary'} onClick={open.run} pending={open.pending}>
           <ExternalLink aria-hidden className="size-4.5" />
           {url ? 'Abrir otra vez' : 'Abrir el sitio'}

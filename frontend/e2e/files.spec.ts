@@ -26,6 +26,8 @@ test('un archivo de 100 MB llega completo y uno mayor se rechaza', async ({ brow
     minPoints: 100,
     decay: 20,
     maxAttempts: null,
+    kind: 'question',
+    siteId: null,
     connectionInfo: '',
     template: null,
     templateConfig: null,

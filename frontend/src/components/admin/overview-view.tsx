@@ -9,7 +9,7 @@ import {
   type SubmissionRow,
 } from '@innovaverso/contracts';
 import { useRouter } from 'next/navigation';
-import { type ReactNode, useEffect } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { useLiveData } from '@/components/live/live-provider';
 import { useOrg, useOrgPath } from '@/components/org-context';
 import { Button, ButtonLink } from '@/components/ui/button';
@@ -19,18 +19,27 @@ import { Panel, PanelTitle } from '@/components/ui/panel';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api';
 import { formatCode } from '@/lib/format';
+import { hiddenGuide } from '@/lib/hidden-guide';
 import { formatDuration, formatMoment, formatShort } from '@/lib/time';
 import { useNow } from '@/lib/use-now';
 import { useSubmit } from '@/lib/use-submit';
 import { AdminHeading } from './admin-heading';
 import { CopyInvite } from './copy-invite';
+import { FirstSteps, useFirstSteps } from './first-steps';
 import { OverviewMetrics } from './overview-metrics';
 import { RhythmChart } from './rhythm-chart';
 import { SubmissionTable } from './submission-table';
 
 const refreshEvery = 30_000;
 
-export function OverviewView({ initial, joinCode }: { initial: Overview; joinCode: string | null }) {
+export function OverviewView(props: {
+  initial: Overview;
+  joinCode: string | null;
+  /** Se puede mostrar la guía de primeros pasos. */
+  guide: boolean;
+}) {
+  const { initial, joinCode } = props;
+  const [guide, setGuide] = useState(props.guide);
   const { event, viewer } = useOrg();
   const path = useOrgPath();
   const [overview, reload] = useLiveData(`${path}/admin/overview`, initial, [
@@ -43,6 +52,8 @@ export function OverviewView({ initial, joinCode }: { initial: Overview; joinCod
     const timer = setInterval(() => !document.hidden && reload(), refreshEvery);
     return () => clearInterval(timer);
   }, [reload]);
+  const steps = useFirstSteps(overview, joinCode);
+  const showsGuide = guide && steps.length > 0;
   const isAdmin = hasRole(viewer?.role, 'admin');
   return (
     <>
@@ -57,10 +68,18 @@ export function OverviewView({ initial, joinCode }: { initial: Overview; joinCod
           Los envíos están en pausa. Se pueden leer los retos, pero nadie puede responder.
         </Notice>
       )}
-      <OverviewMetrics data={overview} teamsMode={event.mode === 'teams'} admin={isAdmin} />
-      {isAdmin && joinCode && event.registration === 'code' && event.phase !== 'ended' && (
-        <JoinCode code={joinCode} />
+      {showsGuide && (
+        <FirstSteps
+          steps={steps}
+          onHide={() => {
+            // biome-ignore lint/suspicious/noDocumentCookie: Safari aún no ofrece Cookie Store en todas sus versiones
+            document.cookie = `${hiddenGuide}=oculta; path=/admin; max-age=31536000; samesite=lax`;
+            setGuide(false);
+          }}
+        />
       )}
+      <OverviewMetrics data={overview} teamsMode={event.mode === 'teams'} admin={isAdmin} />
+      {joinCode && !showsGuide && <JoinCode code={joinCode} />}
       <div className="mt-5 grid gap-5 xl:grid-cols-[1.2fr_1fr]">
         <Alerts alerts={overview.alerts} onFixed={reload} />
         <RhythmChart rhythm={overview.rhythm} />
