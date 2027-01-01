@@ -22,7 +22,8 @@ Para verla con datos, `npm run demo` crea dos páginas inventadas: <http://ejemp
 - **Retos:** 15 listos para usar en 5 categorías, y un editor para crear los tuyos con archivos de hasta 100 MB, pistas, requisitos y puntos fijos o que bajan con los aciertos.
 - **Retos web sin Docker:** cinco sitios listos para usar, o la página de cada organización, en HTML o PHP, subida en un `.zip`. Cada equipo recibe su propia copia y una respuesta distinta, así copiar la de otro equipo no sirve y queda registrado. Un reto que ya está en otro servidor se enlaza.
 - **Competencia:** individual o por equipos, con divisiones para cursos o áreas, marcador en vivo, modo pantalla para proyectar y opción de congelarlo antes del final.
-- **Inscripción:** con un código y sin pedir correo, abierta, por invitación o cerrada.
+- **Inscripción:** con un código y sin pedir correo, abierta, por invitación o cerrada. Cada organización añade los datos que necesita, como el curso o la sucursal, y puede poner un cupo o aceptar solo correos de su dominio.
+- **Personas y equipos:** cuentas creadas de una en una o con una lista de Excel, con sus contraseñas en tarjetas para repartir. Los equipos los arma la organización o los propios participantes, y cada persona y cada equipo tiene una ficha con su avance.
 - **Administración:** resumen con lo que necesita atención, pausa de envíos, avisos, corrección de puntos, informe por categoría y división, descargas para hoja de cálculo y registro de cambios. Hay cuatro permisos: propietario, administrador, autor de retos y participante.
 - **Copias de seguridad:** una al día, sin que nadie tenga que acordarse.
 
