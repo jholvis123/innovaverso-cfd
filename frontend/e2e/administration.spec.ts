@@ -117,15 +117,14 @@ test('pausa los envíos, publica un aviso y corrige puntos mientras se juega', a
   const visitor = await newPerson(browser);
   await visitor.goto(orgUrl(org.slug, '/marcador'));
   await organizer.getByRole('link', { name: 'Equipos', exact: true }).click();
-  await organizer.getByRole('button', { name: 'Administrar Los Pumas' }).click();
-  const dialog = organizer.getByRole('dialog', { name: 'Los Pumas' });
-  await dialog.getByLabel('Puntos', { exact: true }).fill('70');
-  await dialog.getByLabel('Motivo').fill('Mejor cartel');
-  await dialog.getByRole('button', { name: 'Añadir' }).click();
-  await expect(dialog.getByText('Mejor cartel')).toBeVisible();
+  await organizer.getByRole('link', { name: 'Los Pumas' }).click();
+  await organizer.getByLabel('Puntos', { exact: true }).fill('70');
+  await organizer.getByLabel('Motivo').fill('Mejor cartel');
+  await organizer.getByRole('button', { name: 'Añadir' }).click();
+  await expect(organizer.getByText('Mejor cartel')).toBeVisible();
   await expect(visitor.getByRole('row', { name: /Los Pumas.*70/ })).toBeVisible();
 
-  await dialog.getByRole('button', { name: 'Sancionar' }).click();
+  await organizer.getByRole('button', { name: 'Sancionar' }).click();
   await organizer.getByRole('alertdialog').getByRole('button', { name: 'Sancionar' }).click();
   await expect(visitor.getByRole('row', { name: /Los Pumas/ })).toBeHidden();
 });

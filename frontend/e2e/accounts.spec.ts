@@ -42,7 +42,7 @@ test('un participante sin correo recupera su cuenta con un enlace de la organiza
   const person = await joinAlone(player, org, 'Olvidadiza');
 
   await organizer.goto(orgUrl(org.slug, `/admin/personas?buscar=${person.username}`));
-  await organizer.getByRole('button', { name: 'Administrar Olvidadiza' }).click();
+  await organizer.getByRole('link', { name: 'Olvidadiza' }).click();
   await organizer.getByRole('button', { name: 'Crear enlace de contraseña' }).click();
   const link = await organizer.getByLabel(/Enlace para que Olvidadiza/).inputValue();
 
