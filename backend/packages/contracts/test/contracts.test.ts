@@ -161,6 +161,8 @@ describe('retos', () => {
     minPoints: 100,
     decay: 20,
     maxAttempts: null,
+    kind: 'question',
+    siteId: null,
     connectionInfo: '',
     template: null,
     templateConfig: null,
@@ -169,14 +171,16 @@ describe('retos', () => {
     requires: [],
   };
 
-  it('para publicarlo hace falta una respuesta o una plantilla web', () => {
-    expect(firstError(challengeInputSchema, challenge)).toBe(
-      'Escribe la respuesta correcta para poder publicarlo',
-    );
-    expect(challengeInputSchema.safeParse({ ...challenge, state: 'draft' }).success).toBe(true);
+  it('para publicarlo hace falta lo que corresponde a cada tipo', () => {
     const { id, config } = webTemplates[0]!;
-    expect(
-      challengeInputSchema.safeParse({ ...challenge, template: id, templateConfig: config }).success,
-    ).toBe(true);
+    const answers = [{ kind: 'exact', value: 'flag{a}', tolerant: false }];
+    const problems = (changes: object) => formErrors(challengeInputSchema, { ...challenge, ...changes });
+    expect(problems({})).toEqual({ answers: 'Escribe la respuesta correcta para poder publicarlo' });
+    expect(problems({ state: 'draft' })).toEqual({});
+    expect(problems({ kind: 'template', template: id, templateConfig: config })).toEqual({});
+    expect(Object.keys(problems({ kind: 'template' }))).toEqual(['template', 'templateConfig']);
+    expect(Object.keys(problems({ kind: 'site', answers }))).toEqual(['siteId']);
+    expect(Object.keys(problems({ kind: 'server' }))).toEqual(['connectionInfo', 'answers']);
+    expect(problems({ kind: 'server', answers, connectionInfo: 'https://reto.test' })).toEqual({});
   });
 });

@@ -1,22 +1,19 @@
-import { WEB_TEMPLATE_IDS, webTemplateConfigSchema } from '@innovaverso/contracts';
-import type { Hono } from 'hono';
-import { z } from 'zod';
-import { sites } from './templates/index.js';
-
-export const copySchema = z.object({
-  template: z.enum(WEB_TEMPLATE_IDS),
-  config: webTemplateConfigSchema,
-  answer: z.string().min(1).max(200),
-});
-type CopySpec = z.output<typeof copySchema>;
+/** Lo que atiende las visitas de una copia. */
+export interface WebSite {
+  fetch(request: Request): Response | Promise<Response>;
+  /** Bytes que ocupa lo que cambió desde que se abrió. */
+  readonly weight?: number;
+}
 
 interface Copy {
-  site: Hono;
+  site: WebSite;
   spec: string;
   usedAt: number;
 }
 
 const hour = 60 * 60 * 1000;
+const maxBytes = 512 * 1024 * 1024;
+const checkEvery = 10_000;
 
 /**
  * Copias abiertas, en memoria. No se guardan en disco: la API puede volver a pedir cualquiera con los
@@ -24,6 +21,7 @@ const hour = 60 * 60 * 1000;
  */
 export class Copies {
   private readonly copies = new Map<string, Copy>();
+  private checkedAt = 0;
 
   constructor(
     private readonly max = 5000,
@@ -31,19 +29,24 @@ export class Copies {
     private readonly now: () => number = Date.now,
   ) {}
 
-  open(id: string, spec: CopySpec): void {
-    const key = JSON.stringify(spec);
+  /** Con los mismos datos, la copia sigue como estaba; con otros, empieza de nuevo. */
+  open(id: string, data: object, create: () => WebSite): void {
+    const spec = JSON.stringify(data);
     const known = this.copies.get(id);
-    const site = known?.spec === key ? known.site : sites[spec.template](spec);
-    this.touch(id, { site, spec: key, usedAt: this.now() });
-    this.closeIdle();
+    this.touch(id, { site: known?.spec === spec ? known.site : create(), spec, usedAt: this.now() });
+    this.closeForgotten();
   }
 
-  find(id: string): Hono | null {
+  find(id: string): WebSite | null {
+    if (this.now() - this.checkedAt >= checkEvery) this.closeForgotten();
     const copy = this.copies.get(id);
     if (!copy || copy.usedAt < this.now() - this.idle) return null;
     this.touch(id, { ...copy, usedAt: this.now() });
     return copy.site;
+  }
+
+  close(id: string): void {
+    this.copies.delete(id);
   }
 
   get size(): number {
@@ -56,10 +59,15 @@ export class Copies {
     this.copies.set(id, copy);
   }
 
-  private closeIdle(): void {
-    for (const [id, copy] of this.copies) {
-      if (this.copies.size <= this.max && copy.usedAt >= this.now() - this.idle) return;
+  private closeForgotten(): void {
+    this.checkedAt = this.now();
+    let bytes = 0;
+    for (const { site } of this.copies.values()) bytes += site.weight ?? 0;
+    for (const [id, { site, usedAt }] of this.copies) {
+      const crowded = this.copies.size > this.max || bytes > maxBytes;
+      if (!crowded && usedAt >= this.now() - this.idle) return;
       this.copies.delete(id);
+      bytes -= site.weight ?? 0;
     }
   }
 }

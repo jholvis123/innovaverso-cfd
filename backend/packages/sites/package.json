@@ -1,0 +1,15 @@
+{
+  "name": "@innovaverso/sites",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Páginas propias de los retos web: leer, revisar y empaquetar un ZIP",
+  "author": "Yhon Elvis",
+  "license": "UNLICENSED",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  }
+}

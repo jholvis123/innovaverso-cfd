@@ -6,6 +6,7 @@ export * from './common.js';
 export * from './events.js';
 export * from './organizations.js';
 export * from './scoreboard.js';
+export * from './sites.js';
 export * from './teams.js';
 export * from './text.js';
 export * from './web-templates.js';

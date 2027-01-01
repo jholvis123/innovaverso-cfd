@@ -22,6 +22,18 @@ export const difficultyLabels: Record<Difficulty, string> = {
   hard: 'Difícil',
 };
 
+/** Qué se entrega además del enunciado y los archivos. */
+export const CHALLENGE_KINDS = ['question', 'template', 'site', 'server'] as const;
+export type ChallengeKind = (typeof CHALLENGE_KINDS)[number];
+export const challengeKindLabels: Record<ChallengeKind, string> = {
+  question: 'Pregunta o archivo',
+  template: 'Sitio web listo para usar',
+  site: 'Tu propia página',
+  server: 'Página en otro servidor',
+};
+/** Retos que abren una copia web para cada equipo. */
+export const opensCopy = (kind: ChallengeKind): boolean => kind === 'template' || kind === 'site';
+
 export const CHALLENGE_STATES = ['draft', 'visible', 'hidden'] as const;
 export type ChallengeState = (typeof CHALLENGE_STATES)[number];
 export const challengeStateLabels: Record<ChallengeState, string> = {
@@ -84,6 +96,9 @@ export const challengeInputSchema = z
     minPoints: pointsSchema,
     decay: z.number().int().min(2, 'Usa al menos 2').max(1000, 'Usa como máximo 1.000'),
     maxAttempts: z.number().int().min(1, 'Usa al menos 1').max(1000).nullable(),
+    kind: z.enum(CHALLENGE_KINDS),
+    /** Página que subió la organización. */
+    siteId: idSchema.nullable(),
     /** Dirección o instrucciones de un reto alojado aparte. */
     connectionInfo: textSchema(500),
     template: z.enum(WEB_TEMPLATE_IDS).nullable(),
@@ -103,9 +118,22 @@ export const challengeInputSchema = z
   .superRefine((challenge, ctx) => {
     if (challenge.scoring === 'decreasing' && challenge.minPoints > challenge.points)
       ctx.addIssue({ code: 'custom', path: ['minPoints'], message: 'No puede superar los puntos iniciales' });
-    if (challenge.template && !challenge.templateConfig)
+    const { kind } = challenge;
+    if (kind === 'template' && !challenge.template)
+      ctx.addIssue({ code: 'custom', path: ['template'], message: 'Elige un sitio' });
+    if (kind === 'template' && !challenge.templateConfig)
       ctx.addIssue({ code: 'custom', path: ['templateConfig'], message: 'Escribe el nombre del sitio' });
-    if (challenge.state === 'visible' && !challenge.template && challenge.answers.length === 0)
+    if (challenge.state !== 'visible') return;
+    if (kind === 'site' && !challenge.siteId)
+      ctx.addIssue({ code: 'custom', path: ['siteId'], message: 'Sube tu página para poder publicarlo' });
+    if (kind === 'server' && !challenge.connectionInfo)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['connectionInfo'],
+        message: 'Escribe la dirección para poder publicarlo',
+      });
+    // En una página propia puede venir dentro de ella: eso lo comprueba quien la tiene guardada.
+    if ((kind === 'question' || kind === 'server') && challenge.answers.length === 0)
       ctx.addIssue({
         code: 'custom',
         path: ['answers'],
@@ -164,6 +192,8 @@ export interface ChallengeDetail extends ChallengeCard {
   connectionInfo: string;
   /** El reto abre una copia web propia para cada equipo. */
   hasWebCopy: boolean;
+  /** Esa copia guarda lo que hace el equipo, y se puede volver a empezar. */
+  canReset: boolean;
   files: ChallengeFile[];
   hints: ChallengeHint[];
   maxAttempts: number | null;

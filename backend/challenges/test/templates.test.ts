@@ -195,29 +195,42 @@ describe('ataques contra el propio servicio', () => {
 });
 
 describe('copias', () => {
-  const spec = { template: 'cookies', config: configOf('cookies'), answer } as const;
+  const data = { answer };
+  const create = () => ({ fetch: () => new Response() });
 
   it('se cierran al quedar olvidadas o al llegar al máximo, empezando por la más antigua', () => {
     let now = 0;
     const copies = new Copies(3, 100, () => now);
-    for (const id of ['a', 'b', 'c']) copies.open(id, spec);
+    for (const id of ['a', 'b', 'c']) copies.open(id, data, create);
     now = 50;
     expect(copies.find('a')).not.toBeNull();
-    copies.open('d', spec);
+    copies.open('d', data, create);
     expect([copies.find('a'), copies.find('b'), copies.find('d')].map(Boolean)).toEqual([true, false, true]);
     now = 200;
     expect(copies.find('a')).toBeNull();
-    copies.open('e', spec);
+    copies.open('e', data, create);
     expect(copies.size).toBe(1);
   });
 
-  it('volver a abrir la misma copia conserva el sitio; con otros datos, lo cambia', () => {
+  it('volver a abrir la misma copia conserva el sitio; con otros datos o al cerrarla, lo cambia', () => {
     const copies = new Copies();
-    copies.open('a', spec);
+    copies.open('a', data, create);
     const site = copies.find('a');
-    copies.open('a', spec);
+    copies.open('a', data, create);
     expect(copies.find('a')).toBe(site);
-    copies.open('a', { ...spec, answer: 'flag{otra}' });
-    expect(copies.find('a')).not.toBe(site);
+    copies.open('a', { answer: 'flag{otra}' }, create);
+    const other = copies.find('a');
+    expect(other).not.toBe(site);
+    copies.close('a');
+    expect(copies.find('a')).toBeNull();
+    copies.open('a', { answer: 'flag{otra}' }, create);
+    expect(copies.find('a')).not.toBe(other);
+  });
+
+  it('las que más guardan no llenan la memoria', () => {
+    const copies = new Copies();
+    const heavy = () => ({ ...create(), weight: 200 * 1024 * 1024 });
+    for (const id of ['a', 'b', 'c']) copies.open(id, data, heavy);
+    expect([copies.find('a'), copies.find('b'), copies.find('c')].map(Boolean)).toEqual([false, true, true]);
   });
 });

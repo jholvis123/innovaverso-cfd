@@ -12,12 +12,12 @@ runServices(
     {
       name: 'api',
       args: ['api/dist/main.js'],
-      watch: ['api/dist', 'packages/contracts/dist'],
+      watch: ['api/dist', 'packages/contracts/dist', 'packages/sites/dist'],
     },
     {
       name: 'retos',
       args: ['challenges/dist/node.js'],
-      watch: ['challenges/dist', 'packages/contracts/dist'],
+      watch: ['challenges/dist', 'packages/contracts/dist', 'packages/sites/dist', 'php-runner/dist'],
     },
     ...(backendOnly
       ? []

@@ -1,10 +1,23 @@
 import { z } from 'zod';
 import { ROLES, type Role } from './accounts.js';
-import type { AnswerRule, ChallengeFile, ChallengeState, Difficulty, Scoring } from './challenges.js';
-import { CHALLENGE_STATES } from './challenges.js';
+import type {
+  AnswerRule,
+  ChallengeFile,
+  ChallengeKind,
+  ChallengeState,
+  Difficulty,
+  Scoring,
+} from './challenges.js';
+import { answerRuleSchema, CHALLENGE_STATES, submitAnswerSchema } from './challenges.js';
 import { dateSchema, idSchema, lineSchema, pageQuerySchema, textSchema } from './common.js';
 import type { Division, EventMode, EventPhase, EventSummary, Registration } from './events.js';
-import type { WebTemplateConfig, WebTemplateId } from './web-templates.js';
+import type { UploadedSite } from './sites.js';
+import {
+  WEB_TEMPLATE_IDS,
+  type WebTemplateConfig,
+  type WebTemplateId,
+  webTemplateConfigSchema,
+} from './web-templates.js';
 
 // Resumen
 
@@ -28,6 +41,8 @@ export interface Overview {
   solves: number;
   submissions: number;
   visibleChallenges: number;
+  /** Quienes ayudan a organizar, con las invitaciones que todavía se pueden usar. */
+  helpers: number;
   alerts: OverviewAlert[];
   /** Aciertos y fallos en tramos iguales de tiempo. */
   rhythm: { from: string; to: string; correct: number; incorrect: number }[];
@@ -45,7 +60,7 @@ export interface AdminChallengeRow {
   points: number;
   state: ChallengeState;
   scoring: Scoring;
-  template: WebTemplateId | null;
+  kind: ChallengeKind;
   solves: number;
   /** Respuestas enviadas, correctas o no. */
   attempts: number;
@@ -63,6 +78,8 @@ export interface AdminChallenge {
   minPoints: number;
   decay: number;
   maxAttempts: number | null;
+  kind: ChallengeKind;
+  site: UploadedSite | null;
   connectionInfo: string;
   template: WebTemplateId | null;
   templateConfig: WebTemplateConfig | null;
@@ -77,6 +94,27 @@ export const challengeStatesSchema = z.object({
   ids: z.array(idSchema).min(1, 'Elige al menos un reto').max(200),
   state: z.enum(CHALLENGE_STATES),
 });
+
+// Probar un reto mientras se escribe, aunque todavía no esté guardado
+
+/** Lo que hace falta para abrir una copia de prueba. */
+export const testCopySchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('template'),
+    template: z.enum(WEB_TEMPLATE_IDS),
+    templateConfig: webTemplateConfigSchema,
+  }),
+  z.object({ kind: z.literal('site'), siteId: idSchema }),
+]);
+export type TestCopyInput = z.input<typeof testCopySchema>;
+export type TestCopyData = z.output<typeof testCopySchema>;
+
+export const answerTestSchema = submitAnswerSchema.extend({
+  answers: z.array(answerRuleSchema).max(20),
+  /** La respuesta es la que está escondida en la copia de prueba. */
+  inCopy: z.boolean(),
+});
+export type AnswerTestInput = z.input<typeof answerTestSchema>;
 
 export interface AnswerTest {
   correct: boolean;

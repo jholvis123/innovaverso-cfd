@@ -9,6 +9,7 @@
   "workspaces": [
     "api",
     "challenges",
+    "php-runner",
     "packages/*"
   ],
   "scripts": {
