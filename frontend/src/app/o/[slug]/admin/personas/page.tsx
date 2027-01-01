@@ -1,40 +1,64 @@
-import { type AdminPerson, type AdminTeam, type Page, plural } from '@innovaverso/contracts';
+import {
+  type AdminPerson,
+  type Page,
+  PERSON_FILTERS,
+  personFilterLabels,
+  plural,
+} from '@innovaverso/contracts';
+import { Download } from 'lucide-react';
 import type { Metadata } from 'next';
 import { AdminHeading } from '@/components/admin/admin-heading';
+import { AutoSelect } from '@/components/admin/auto-select';
 import { PeopleTable } from '@/components/admin/people-table';
-import { ButtonLink } from '@/components/ui/button';
+import { ButtonAnchor, ButtonLink } from '@/components/ui/button';
 import { Empty } from '@/components/ui/notice';
 import { Pager } from '@/components/ui/pager';
 import { SearchForm } from '@/components/ui/search-form';
 import { first, type PageParams, toQuery } from '@/lib/search-params';
-import { fetchApi, fetchOrNotFound, requireMember } from '@/lib/server-api';
+import { fetchOrNotFound, requireMember } from '@/lib/server-api';
 
 export const metadata: Metadata = { title: 'Cuentas' };
 
 export default async function PeoplePage(props: {
   params: Promise<{ slug: string }>;
-  searchParams: PageParams<'buscar' | 'pagina'>;
+  searchParams: PageParams<'buscar' | 'mostrar' | 'pagina'>;
 }) {
-  const { slug, event } = await requireMember((await props.params).slug, 'admin');
-  const { buscar, pagina } = await props.searchParams;
-  const search = first(buscar);
-  const [{ items, total, page, pageSize }, teams] = await Promise.all([
-    fetchOrNotFound<Page<AdminPerson>>(`/o/${slug}/admin/people${toQuery({ search, page: first(pagina) })}`),
-    fetchApi<AdminTeam[]>(`/o/${slug}/admin/teams`),
-  ]);
+  const { slug, event, fields } = await requireMember((await props.params).slug, 'admin');
+  const { buscar, mostrar, pagina } = await props.searchParams;
+  const filters = { buscar: first(buscar), mostrar: first(mostrar) };
+  const { items, total, page, pageSize } = await fetchOrNotFound<Page<AdminPerson>>(
+    `/o/${slug}/admin/people${toQuery({ search: filters.buscar, filter: filters.mostrar, page: first(pagina) })}`,
+  );
+  const byTeams = event.mode === 'teams';
+  const asksMore = fields.person.some((field) => field.required);
+  const options = PERSON_FILTERS.filter(
+    (filter) => (filter !== 'noTeam' || byTeams) && (filter !== 'incomplete' || asksMore),
+  );
   return (
     <>
       <AdminHeading title="Cuentas" intro="Todas las personas que entran a tu página, con sus permisos.">
-        <ButtonLink href="/admin/invitaciones" look="primary">
-          Invitar
+        <ButtonAnchor href={`/api/v1/o/${slug}/admin/people.csv`} download>
+          <Download aria-hidden className="size-4.5" />
+          Descargar lista
+        </ButtonAnchor>
+        <ButtonLink href="/admin/invitaciones">Invitar</ButtonLink>
+        <ButtonLink href="/admin/personas/nuevas" look="primary">
+          Añadir personas
         </ButtonLink>
       </AdminHeading>
       <SearchForm
         action="/admin/personas"
-        placeholder={event.mode === 'teams' ? 'Nombre, usuario, correo o equipo' : 'Nombre, usuario o correo'}
-        value={search}
+        placeholder={byTeams ? 'Nombre, usuario, correo o equipo' : 'Nombre, usuario o correo'}
+        value={filters.buscar}
         status={plural(total, 'persona', 'personas')}
-      />
+      >
+        <AutoSelect
+          label="Mostrar"
+          name="mostrar"
+          value={filters.mostrar}
+          options={options.map((filter) => [filter === 'all' ? '' : filter, personFilterLabels[filter]])}
+        />
+      </SearchForm>
       {items.length === 0 ? (
         <Empty
           action={
@@ -43,16 +67,16 @@ export default async function PeoplePage(props: {
             </ButtonLink>
           }
         >
-          Nadie coincide con esa búsqueda.
+          {filters.buscar ? 'Nadie coincide con esa búsqueda.' : 'No hay nadie en esa situación.'}
         </Empty>
       ) : (
-        <PeopleTable people={items} teams={teams.map(({ id, name }) => ({ id, name }))} />
+        <PeopleTable people={items} />
       )}
       <Pager
         page={page}
         pageSize={pageSize}
         total={total}
-        href={(next) => `/admin/personas${toQuery({ buscar: search, pagina: next })}`}
+        href={(next) => `/admin/personas${toQuery({ ...filters, pagina: next })}`}
       />
     </>
   );

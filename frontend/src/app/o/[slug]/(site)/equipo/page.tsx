@@ -4,8 +4,7 @@ import { redirect } from 'next/navigation';
 import { FormPage } from '@/components/site/form-page';
 import { PageHeading } from '@/components/site/page-heading';
 import { JoinTeam } from '@/components/teams/join-team';
-import { TeamInvite } from '@/components/teams/team-invite';
-import { TeamProfile } from '@/components/teams/team-profile';
+import { MyTeamView } from '@/components/teams/my-team';
 import { divisionText, teamFigures } from '@/components/teams/team-summary';
 import { Figures } from '@/components/ui/panel';
 import { fetchApi, requireMember } from '@/lib/server-api';
@@ -34,7 +33,7 @@ export default async function MyTeamPage({ params }: { params: Promise<{ slug: s
       >
         <Figures items={teamFigures(team)} className="max-sm:w-full" />
       </PageHeading>
-      <TeamProfile team={team}>{inTeams && <TeamInvite team={team} />}</TeamProfile>
+      <MyTeamView team={team} />
     </>
   );
 }

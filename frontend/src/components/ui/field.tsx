@@ -111,13 +111,13 @@ export function Choices<T extends string>(props: {
   return (
     <fieldset
       disabled={disabled}
-      className="min-w-0 disabled:opacity-60"
+      className="group min-w-0"
       aria-describedby={hint ? `${id}-hint` : undefined}
     >
       <legend className="mb-2 font-bold">{legend}</legend>
       <div
         className={cn(
-          'grid gap-2.5',
+          'grid gap-2.5 group-disabled:opacity-60',
           stacked ? 'grid-cols-1' : 'grid-cols-[repeat(auto-fit,minmax(min(150px,100%),1fr))]',
         )}
       >

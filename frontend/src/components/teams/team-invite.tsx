@@ -15,7 +15,7 @@ export function TeamInvite({ team }: { team: MyTeam }) {
   const path = useOrgPath();
   const router = useRouter();
   const free = event.maxTeamSize - team.members;
-  const canLeave = event.phase !== 'ended' && team.solves.length === 0;
+  const canLeave = event.phase !== 'ended' && event.teamCreation && !team.started;
   return (
     <Panel>
       <PanelTitle>Invita a tu equipo</PanelTitle>
@@ -50,7 +50,13 @@ export function TeamInvite({ team }: { team: MyTeam }) {
           <ConfirmButton
             look="link"
             title="¿Salir del equipo?"
-            description="Podrás unirte a otro o crear uno nuevo."
+            description={
+              team.isCaptain && team.members > 1
+                ? 'Otra persona pasa a encabezarlo. Podrás unirte a otro o crear uno nuevo.'
+                : team.members === 1
+                  ? 'Eres la única persona: el equipo desaparece. Podrás unirte a otro o crear uno nuevo.'
+                  : 'Podrás unirte a otro o crear uno nuevo.'
+            }
             confirm="Salir del equipo"
             onConfirm={async () => {
               await api.post(`${path}/team/leave`);

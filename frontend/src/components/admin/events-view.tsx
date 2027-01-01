@@ -71,9 +71,10 @@ export function EventsView({ events }: { events: EventListItem[] }) {
             </td>
             <td className="text-right max-sm:hidden">{formatNumber(event.challenges)}</td>
             <td className="whitespace-nowrap text-right max-sm:hidden">
-              {event.mode === 'teams'
-                ? plural(event.teams, 'equipo', 'equipos')
-                : plural(event.teams, 'persona', 'personas')}
+              {plural(event.people, 'persona', 'personas')}
+              {event.mode === 'teams' && (
+                <span className="block text-muted text-note">{plural(event.teams, 'equipo', 'equipos')}</span>
+              )}
             </td>
             <td className="text-right">
               {event.isCurrent ? (
@@ -101,10 +102,7 @@ export function EventsView({ events }: { events: EventListItem[] }) {
         ))}
       </Table>
       {creating && (
-        <NewEvent
-          challenges={events.find((event) => event.isCurrent)?.challenges ?? 0}
-          onClose={() => setCreating(false)}
-        />
+        <NewEvent current={events.find((event) => event.isCurrent)} onClose={() => setCreating(false)} />
       )}
     </>
   );
@@ -112,7 +110,8 @@ export function EventsView({ events }: { events: EventListItem[] }) {
 
 const week = 7 * 86_400_000;
 
-function NewEvent({ challenges, onClose }: { challenges: number; onClose: () => void }) {
+function NewEvent({ current, onClose }: { current: EventListItem | undefined; onClose: () => void }) {
+  const { challenges = 0, people = 0, teams = 0 } = current ?? {};
   const { event, timeZone, now } = useOrg();
   const path = useOrgPath();
   const router = useRouter();
@@ -128,6 +127,7 @@ function NewEvent({ challenges, onClose }: { challenges: number; onClose: () => 
     return toLocalInput(new Date(Date.parse(fromLocalInput(startsAt, timeZone)) + length), timeZone);
   });
   const [copyChallenges, setCopyChallenges] = useState(challenges > 0);
+  const [copyPeople, setCopyPeople] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const create = useSubmit(async (input: CopyEventInput) => {
     await api.post(`${path}/admin/events`, input);
@@ -142,6 +142,7 @@ function NewEvent({ challenges, onClose }: { challenges: number; onClose: () => 
       startsAt: fromLocalInput(startsAt, timeZone),
       endsAt: fromLocalInput(endsAt, timeZone),
       copyChallenges,
+      copyPeople,
     };
     const found = formErrors(copyEventSchema, input);
     setErrors(found);
@@ -151,8 +152,8 @@ function NewEvent({ challenges, onClose }: { challenges: number; onClose: () => 
     <Dialog open onClose={onClose} title="Crear otro evento">
       <form onSubmit={submit} noValidate className="flex flex-col gap-5">
         <p className="text-muted">
-          Empieza con las reglas y divisiones de «{event.name}», sin participantes y con otro código. Pasa a
-          ser el que muestra tu página; el actual se conserva en esta lista.
+          Empieza con las reglas y divisiones de «{event.name}» y con otro código. Pasa a ser el que muestra
+          tu página; el actual se conserva en esta lista con sus resultados.
         </p>
         <Field label="Nombre" error={errors.name}>
           <Input value={name} onChange={(input) => setName(input.target.value)} />
@@ -170,10 +171,24 @@ function NewEvent({ challenges, onClose }: { challenges: number; onClose: () => 
           </Field>
         </div>
         <p className="-mt-3 text-muted text-note">Hora de {zoneName(timeZone)}.</p>
-        {challenges > 0 && (
-          <Checkbox checked={copyChallenges} onChange={(input) => setCopyChallenges(input.target.checked)}>
-            Copiar también {challenges === 1 ? 'su reto' : `sus ${formatNumber(challenges)} retos`}
-          </Checkbox>
+        {challenges + people > 0 && (
+          <div>
+            {challenges > 0 && (
+              <Checkbox
+                checked={copyChallenges}
+                onChange={(input) => setCopyChallenges(input.target.checked)}
+              >
+                Copiar {challenges === 1 ? 'su reto' : `sus ${formatNumber(challenges)} retos`}
+              </Checkbox>
+            )}
+            {people > 0 && (
+              <Checkbox checked={copyPeople} onChange={(input) => setCopyPeople(input.target.checked)}>
+                Inscribir a{' '}
+                {people === 1 ? 'la misma persona' : `las mismas ${formatNumber(people)} personas`}
+                {event.mode === 'teams' && teams > 0 && ', con sus equipos'}
+              </Checkbox>
+            )}
+          </div>
         )}
         {create.error && <Notice tone="bad">{create.error.message}</Notice>}
         <div className="flex justify-end gap-2.5">

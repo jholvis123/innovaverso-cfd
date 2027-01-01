@@ -4,6 +4,7 @@ import { type EventMode, eventPhaseLabels, hasRole, type Role } from '@innovaver
 import {
   CalendarDays,
   ChartColumn,
+  ClipboardList,
   ExternalLink,
   Flag,
   History,
@@ -58,6 +59,7 @@ const sections = (mode: EventMode): { title: string; items: Item[] }[] => [
       },
       { href: '/admin/personas', label: 'Cuentas', icon: UserRound, minimum: 'admin' },
       { href: '/admin/invitaciones', label: 'Invitaciones', icon: Link2, minimum: 'admin' },
+      { href: '/admin/formulario', label: 'Formulario', icon: ClipboardList, minimum: 'admin' },
       { href: '/admin/avisos', label: 'Avisos', icon: Megaphone, minimum: 'admin' },
     ],
   },

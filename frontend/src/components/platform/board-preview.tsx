@@ -98,6 +98,9 @@ function previewOrg(brand: PreviewBrand, now: string): OrgProfile {
       mode: 'teams',
       registration: 'code',
       maxTeamSize: 4,
+      emailDomains: [],
+      teamCreation: true,
+      nameChanges: true,
       startsAt: new Date(time - 2 * hour).toISOString(),
       endsAt: new Date(time + 5.7 * hour).toISOString(),
       freezeAt: null,
@@ -106,6 +109,8 @@ function previewOrg(brand: PreviewBrand, now: string): OrgProfile {
       publicScoreboard: false,
       divisions: [],
     },
+    full: false,
+    fields: { person: [], team: [] },
     viewer: {
       userId: '',
       name: teamName,
@@ -114,6 +119,7 @@ function previewOrg(brand: PreviewBrand, now: string): OrgProfile {
       blocked: false,
       enrolled: true,
       team: { id: '', name: teamName, isCaptain: true },
+      incomplete: false,
     },
     now,
   };

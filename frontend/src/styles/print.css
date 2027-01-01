@@ -1,0 +1,43 @@
+/* Tarjetas con usuario y contraseña: en papel sale solo esto, en negro sobre blanco. */
+[data-print] {
+  display: none;
+}
+@media print {
+  body:has(> [data-print]) {
+    background: #ffffff;
+  }
+  body:has(> [data-print]) > :not([data-print]) {
+    display: none !important;
+  }
+  [data-print] {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    color: #000000;
+    font-size: 11pt;
+    line-height: 1.4;
+  }
+  [data-print] section {
+    break-inside: avoid;
+    padding: 14pt 16pt;
+    border: 0.75pt dashed #777777;
+    margin: -0.375pt;
+    overflow-wrap: anywhere;
+  }
+  [data-print] h2 {
+    font-size: 15pt;
+    font-weight: 700;
+  }
+  [data-print] dl {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 2pt 10pt;
+    margin-top: 8pt;
+  }
+  [data-print] dd {
+    font-family: var(--font-mono);
+    font-weight: 700;
+  }
+  [data-print] dd:first-of-type {
+    font-family: inherit;
+  }
+}

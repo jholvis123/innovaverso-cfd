@@ -3,6 +3,7 @@
 @import "../styles/motion.css";
 @import "../styles/theme-switch.css";
 @import "../styles/space.css";
+@import "../styles/print.css";
 
 /* Identidad de INNOVA VERSO. Cada página elige un color (data-accent) y un aspecto (data-theme). */
 :root,

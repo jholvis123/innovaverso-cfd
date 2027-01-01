@@ -17,14 +17,16 @@ import { useLiveData } from '@/components/live/live-provider';
 import { useOrg, useOrgPath } from '@/components/org-context';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { ConfirmButton } from '@/components/ui/dialog';
-import { Field, Input, Select } from '@/components/ui/field';
-import { Empty, Notice } from '@/components/ui/notice';
+import { Field, Input } from '@/components/ui/field';
+import { Empty } from '@/components/ui/notice';
 import { Table, Th } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { useSubmit } from '@/lib/use-submit';
 import { AdminHeading } from './admin-heading';
+import { Filter } from './filter';
+import { RowCheckbox, SelectionBar, useSelection } from './selection';
 
 const orders = {
   category: { label: 'Por categoría', compare: () => 0 },
@@ -52,7 +54,6 @@ export function ChallengeTable({ initial, teams }: { initial: AdminChallengeRow[
   const [category, setCategory] = useState('');
   const [state, setState] = useState<ChallengeState | ''>('');
   const [order, setOrder] = useState<Order>('category');
-  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
 
   const text = normalizeText(search.trim());
   const visible = challenges
@@ -63,20 +64,15 @@ export function ChallengeTable({ initial, teams }: { initial: AdminChallengeRow[
         (!text || normalizeText(`${challenge.name} ${challenge.category}`).includes(text)),
     )
     .sort(orders[order].compare);
-  const picked = visible.filter((challenge) => selected.has(challenge.id));
+  const selection = useSelection(visible.map(({ id }) => id));
+  const picked = visible.filter((challenge) => selection.has(challenge.id));
   const published = challenges.filter((challenge) => challenge.state === 'visible').length;
   const clear = () => {
     setSearch('');
     setCategory('');
     setState('');
     setOrder('category');
-    setSelected(new Set());
-  };
-  const toggle = (id: string, on: boolean) => {
-    const next = new Set(selected);
-    if (on) next.add(id);
-    else next.delete(id);
-    setSelected(next);
+    selection.clear();
   };
 
   return (
@@ -154,9 +150,9 @@ export function ChallengeTable({ initial, teams }: { initial: AdminChallengeRow[
           {picked.length > 0 && (
             <Selection
               picked={picked}
-              onClear={() => setSelected(new Set())}
+              onClear={selection.clear}
               onChanged={() => {
-                setSelected(new Set());
+                selection.clear();
                 reload();
               }}
             />
@@ -178,18 +174,7 @@ export function ChallengeTable({ initial, teams }: { initial: AdminChallengeRow[
               head={
                 <>
                   <Th className="w-12 pr-0!">
-                    <input
-                      type="checkbox"
-                      aria-label="Seleccionar todos"
-                      className="block size-5"
-                      checked={picked.length === visible.length}
-                      ref={(input) => {
-                        if (input) input.indeterminate = picked.length > 0 && picked.length < visible.length;
-                      }}
-                      onChange={(event) =>
-                        setSelected(new Set(event.target.checked ? visible.map(({ id }) => id) : []))
-                      }
-                    />
+                    <RowCheckbox label="Seleccionar todos" {...selection.all} />
                   </Th>
                   <Th>Reto</Th>
                   <Th className="max-sm:hidden">Dificultad</Th>
@@ -203,12 +188,10 @@ export function ChallengeTable({ initial, teams }: { initial: AdminChallengeRow[
               {visible.map((challenge) => (
                 <tr key={challenge.id}>
                   <td className="pr-0!">
-                    <input
-                      type="checkbox"
-                      aria-label={`Seleccionar ${challenge.name}`}
-                      className="block size-5"
-                      checked={selected.has(challenge.id)}
-                      onChange={(event) => toggle(challenge.id, event.target.checked)}
+                    <RowCheckbox
+                      label={`Seleccionar ${challenge.name}`}
+                      checked={selection.has(challenge.id)}
+                      onChange={(on) => selection.toggle(challenge.id, on)}
                     />
                   </td>
                   <th scope="row" className="min-w-36 font-normal">
@@ -244,26 +227,6 @@ export function ChallengeTable({ initial, teams }: { initial: AdminChallengeRow[
         </>
       )}
     </>
-  );
-}
-
-function Filter(props: {
-  label: string;
-  value: string;
-  options: [value: string, label: string][];
-  onChange: (value: string) => void;
-}) {
-  const { label, value, options, onChange } = props;
-  return (
-    <Field label={label} small>
-      <Select className="h-11.5" value={value} onChange={(event) => onChange(event.target.value)}>
-        {options.map(([option, text]) => (
-          <option key={option} value={option}>
-            {text}
-          </option>
-        ))}
-      </Select>
-    </Field>
   );
 }
 
@@ -312,36 +275,27 @@ function Selection(props: { picked: AdminChallengeRow[]; onClear: () => void; on
   const show = useSubmit(() => setState('visible'));
   const solved = picked.filter((challenge) => challenge.state === 'visible' && challenge.solves > 0).length;
   return (
-    <div className="mb-4">
-      <div className="flex flex-wrap items-center gap-2.5 rounded-[14px] border border-accent bg-soft py-2.5 pr-3 pl-5">
-        <strong role="status" className="mr-auto font-bold">
-          {plural(picked.length, 'reto elegido', 'retos elegidos')}
-        </strong>
-        <Button size="sm" pending={show.pending} onClick={show.run}>
-          Publicar
-        </Button>
-        <ConfirmButton
-          danger={false}
-          title={`¿Ocultar ${plural(picked.length, 'reto', 'retos')}?`}
-          description={
-            solved > 0
-              ? 'Los participantes dejarán de verlos. Mientras estén ocultos, los puntos de quienes ya los resolvieron no cuentan; vuelven al publicarlos otra vez.'
-              : 'Los participantes dejarán de verlos hasta que los publiques otra vez.'
-          }
-          confirm="Ocultar"
-          onConfirm={() => setState('hidden')}
-        >
-          Ocultar
-        </ConfirmButton>
-        <Button size="sm" look="link" className="px-2" onClick={onClear}>
-          Quitar selección
-        </Button>
-      </div>
-      {show.error && (
-        <Notice tone="bad" className="mt-2.5">
-          {show.error.message}
-        </Notice>
-      )}
-    </div>
+    <SelectionBar
+      label={plural(picked.length, 'reto elegido', 'retos elegidos')}
+      error={show.error?.message}
+      onClear={onClear}
+    >
+      <Button size="sm" pending={show.pending} onClick={show.run}>
+        Publicar
+      </Button>
+      <ConfirmButton
+        danger={false}
+        title={`¿Ocultar ${plural(picked.length, 'reto', 'retos')}?`}
+        description={
+          solved > 0
+            ? 'Los participantes dejarán de verlos. Mientras estén ocultos, los puntos de quienes ya los resolvieron no cuentan; vuelven al publicarlos otra vez.'
+            : 'Los participantes dejarán de verlos hasta que los publiques otra vez.'
+        }
+        confirm="Ocultar"
+        onConfirm={() => setState('hidden')}
+      >
+        Ocultar
+      </ConfirmButton>
+    </SelectionBar>
   );
 }

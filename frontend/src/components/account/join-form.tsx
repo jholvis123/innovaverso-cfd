@@ -1,7 +1,8 @@
 'use client';
 
-import { type InvitationInfo, isStaff, type JoinInput } from '@innovaverso/contracts';
+import { type FieldValues, type InvitationInfo, isStaff, type JoinInput } from '@innovaverso/contracts';
 import { type FormEvent, useEffect, useState } from 'react';
+import { FieldInputs } from '@/components/fields/field-inputs';
 import { useOrg } from '@/components/org-context';
 import { Button } from '@/components/ui/button';
 import { Choices, Field, Input } from '@/components/ui/field';
@@ -19,11 +20,16 @@ export function JoinForm({
   invitation?: { token: string; info: InvitationInfo };
   onJoined?: () => void;
 }) {
-  const { slug, event, viewer } = useOrg();
+  const { slug, event, viewer, ...org } = useOrg();
   const joinsAsStaff = isStaff(invitation?.info.role);
   const needsCode = event.registration === 'code' && !invitation;
+  // Con dominios de correo, el usuario no basta: no dice de dónde es la persona.
+  const domains = invitation ? [] : event.emailDomains;
+  const canChooseUsername = needsCode && domains.length === 0;
   const [useEmail, setUseEmail] = useState(false);
-  const withUsername = needsCode && !useEmail;
+  const withUsername = canChooseUsername && !useEmail;
+  // A quien organiza no se le piden los datos de los participantes.
+  const extra = joinsAsStaff ? [] : org.fields.person;
   const competesAlone = event.mode === 'individual' && !joinsAsStaff;
 
   const [values, setValues] = useState({
@@ -33,6 +39,7 @@ export function JoinForm({
     password: '',
     divisionId: '',
   });
+  const [details, setDetails] = useState<FieldValues>({});
   const change = (name: keyof typeof values) => (event: { target: { value: string } }) =>
     setValues((current) => ({ ...current, [name]: event.target.value }));
 
@@ -48,6 +55,7 @@ export function JoinForm({
       ...(needsCode && { code: values.code }),
       ...(invitation && { invitation: invitation.token }),
       ...(competesAlone && values.divisionId && { divisionId: values.divisionId }),
+      ...(extra.length > 0 && { details }),
       ...(!viewer && {
         password: values.password,
         [withUsername ? 'username' : 'email']: values.login,
@@ -62,7 +70,10 @@ export function JoinForm({
     window.location.assign(joinsAsStaff ? '/admin' : event.mode === 'teams' ? '/equipo' : '/retos');
   };
   const { fields = {} } = join.error ?? {};
-  const known = ['code', 'displayName', 'username', 'email', 'password', 'divisionId'];
+  const known = [
+    ...['code', 'displayName', 'username', 'email', 'password', 'divisionId'],
+    ...extra.map(({ id }) => `details.${id}`),
+  ];
   const general = join.error && !Object.keys(fields).some((name) => known.includes(name));
 
   return (
@@ -96,6 +107,7 @@ export function JoinForm({
           error={fields.divisionId}
         />
       )}
+      <FieldInputs fields={extra} values={details} onChange={setDetails} errors={fields} />
       {!viewer && (
         <>
           <div>
@@ -114,7 +126,11 @@ export function JoinForm({
                 />
               </Field>
             ) : (
-              <Field label="Correo" error={fields.email}>
+              <Field
+                label="Correo"
+                hint={domains.length > 0 && `Tiene que ser de ${listText(domains)}.`}
+                error={fields.email}
+              >
                 <Input
                   type="email"
                   value={values.login}
@@ -124,7 +140,7 @@ export function JoinForm({
                 />
               </Field>
             )}
-            {needsCode && (
+            {canChooseUsername && (
               <Button
                 look="link"
                 size="sm"
@@ -157,3 +173,9 @@ export function JoinForm({
     </form>
   );
 }
+
+/** «a.com, b.com o c.com». Un comodín se explica con palabras. */
+const listText = (domains: string[]) =>
+  new Intl.ListFormat('es', { type: 'disjunction' }).format(
+    domains.map((domain) => domain.replace(/^\*\./, 'cualquier dirección que termine en .')),
+  );

@@ -1,10 +1,12 @@
+'use client';
+
 import { cva, type VariantProps } from 'class-variance-authority';
 import Link from 'next/link';
-import type { ComponentProps } from 'react';
+import { type ComponentProps, useSyncExternalStore } from 'react';
 import { cn } from '@/lib/cn';
 
 const button = cva(
-  'inline-flex items-center justify-center gap-2.5 rounded-[10px] border font-semibold no-underline disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:flex-none',
+  'inline-flex items-center justify-center gap-2.5 rounded-[10px] border font-semibold no-underline disabled:not-data-early:cursor-not-allowed disabled:not-data-early:opacity-50 [&_svg]:flex-none',
   {
     variants: {
       look: {
@@ -22,12 +24,25 @@ const button = cva(
 
 type Look = VariantProps<typeof button>;
 
+const never = () => () => {};
+/** La página llega dibujada del servidor y tarda un momento en responder, más en un teléfono lento. */
+const useIsReady = () =>
+  useSyncExternalStore(
+    never,
+    () => true,
+    () => false,
+  );
+
 export function Button(props: ComponentProps<'button'> & Look & { pending?: boolean }) {
   const { look, size, pending, className, disabled, type = 'button', ...rest } = props;
+  const isReady = useIsReady();
+  // Un formulario enviado antes de tiempo recargaría la página y se perdería lo escrito.
+  const isEarly = type === 'submit' && !isReady;
   return (
     <button
       type={type}
-      disabled={disabled || pending}
+      disabled={disabled || pending || isEarly}
+      data-early={isEarly || undefined}
       aria-busy={pending || undefined}
       className={cn(button({ look, size }), className)}
       {...rest}
