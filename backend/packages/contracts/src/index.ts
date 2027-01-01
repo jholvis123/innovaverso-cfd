@@ -4,6 +4,8 @@ export * from './announcements.js';
 export * from './challenges.js';
 export * from './common.js';
 export * from './events.js';
+export * from './fields.js';
+export * from './lists.js';
 export * from './organizations.js';
 export * from './scoreboard.js';
 export * from './sites.js';

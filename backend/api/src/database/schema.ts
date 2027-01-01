@@ -5,6 +5,8 @@ import {
   CHALLENGE_STATES,
   DIFFICULTIES,
   EVENT_MODES,
+  FIELD_KINDS,
+  type FieldValues,
   ORG_KINDS,
   REGISTRATIONS,
   ROLES,
@@ -172,6 +174,8 @@ export const memberships = pgTable(
     /** Usuario para entrar sin correo; solo existe dentro de su organización. */
     username: text(),
     blocked: boolean().notNull().default(false),
+    /** Lo que contestó en los datos propios de la organización, por identificador (ver `customFields`). */
+    details: jsonb().$type<FieldValues>().notNull().default({}),
     createdAt: createdAt(),
   },
   (t) => [
@@ -183,6 +187,26 @@ export const memberships = pgTable(
     // Cada persona puede ver en qué organizaciones está.
     pgPolicy('read_own_memberships', { for: 'select', using: sql`user_id = ${currentUser}` }),
   ],
+);
+
+/** Datos que la organización pide además del nombre: el curso, el código de estudiante, el área… */
+export const customFields = pgTable(
+  'custom_fields',
+  {
+    id: id(),
+    orgId: orgId(),
+    /** Se pide a cada persona o a cada equipo. */
+    owner: text({ enum: ['person', 'team'] }).notNull(),
+    label: text().notNull(),
+    hint: text().notNull(),
+    kind: text({ enum: FIELD_KINDS }).notNull(),
+    options: jsonb().$type<string[]>().notNull(),
+    required: boolean().notNull(),
+    editable: boolean().notNull(),
+    public: boolean().notNull(),
+    position: integer().notNull(),
+  },
+  (t) => [index().on(t.orgId), ownOrganization()],
 );
 
 export const invitations = pgTable(
@@ -241,6 +265,12 @@ export const events = pgTable(
     maxTeamSize: integer().notNull().default(4),
     registration: text({ enum: REGISTRATIONS }).notNull(),
     joinCode: text().notNull(),
+    maxPeople: integer(),
+    maxTeams: integer(),
+    /** Si no está vacía, solo se inscriben correos de estos dominios. */
+    emailDomains: jsonb().$type<string[]>().notNull().default([]),
+    teamCreation: boolean().notNull().default(true),
+    nameChanges: boolean().notNull().default(true),
     startsAt: moment().notNull(),
     endsAt: moment().notNull(),
     freezeAt: moment(),
@@ -292,6 +322,7 @@ export const teams = pgTable(
     hidden: boolean().notNull().default(false),
     /** Sancionado: no puede responder ni aparece en el marcador. */
     banned: boolean().notNull().default(false),
+    details: jsonb().$type<FieldValues>().notNull().default({}),
     createdAt: createdAt(),
   },
   (t) => [

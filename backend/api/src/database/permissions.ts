@@ -13,6 +13,7 @@ export const tablePrivileges: Record<string, Privilege[]> = {
   attempt_counters: all,
   organizations: ['select', 'insert', 'update'],
   memberships: all,
+  custom_fields: all,
   invitations: all,
   password_links: all,
   events: all,

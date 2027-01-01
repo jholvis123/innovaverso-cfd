@@ -2,6 +2,7 @@ import type { OrgProfile } from '@innovaverso/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   type Api,
+  type Browser,
   errorOf,
   inMinutes,
   newOrganization,
@@ -157,6 +158,54 @@ describe('inscribirse', () => {
     expect(replies.filter((reply) => reply.status === 204)).toHaveLength(1);
     const people = ok(await org.owner.get(org.path('/admin/people'))).items;
     expect(people.map((person: { role: string }) => person.role)).toEqual(['owner', 'admin']);
+  });
+
+  it('solo entran los correos de la organización, salvo con invitación', async () => {
+    const org = await withRegistration('code');
+    await org.changeEvent({ emailDomains: ['empresa.com', '*.edu.bo'] });
+    const { joinCode } = ok(await org.owner.get(org.path('/admin/event')));
+    const join = (who: Browser, changes: object) =>
+      who.post(org.path('/join'), {
+        displayName: unique('Persona'),
+        password: 'clave123',
+        code: joinCode,
+        ...changes,
+      });
+    // Con dominios, el código no basta: hace falta un correo.
+    expect(errorOf(await join(visitor(org), { username: 'ana' })).fields).toEqual({
+      email: 'Escribe tu correo',
+    });
+    const other = { email: `${unique('ana')}@otra.com` };
+    expect(errorOf(await join(visitor(org), other)).fields).toEqual({
+      email: 'Este evento solo admite correos de empresa.com, *.edu.bo.',
+    });
+    ok(await join(visitor(org), { email: `${unique('ana')}@umsa.edu.bo` }));
+    const { url } = ok(
+      await org.owner.post(org.path('/admin/invitations'), { role: 'player', note: '', maxUses: 1, days: 1 }),
+    );
+    ok(await join(visitor(org), { ...other, invitation: url.split('#')[1] }));
+    // También a quien ya tenía la sesión abierta desde otra organización.
+    const [elsewhere, guest] = [await api.createOrganization(), visitor(org)];
+    ok(await guest.post('/session/claim', { token: ok(await elsewhere.owner.post('/session/pass')).token }));
+    expect(errorOf(await join(guest, {})).fields).toHaveProperty('email');
+  });
+
+  it('cuando se llenan los lugares no entra nadie más por su cuenta', async () => {
+    const org = await withRegistration('open');
+    await org.changeEvent({ maxPeople: 2 });
+    const join = () =>
+      visitor(org).post(org.path('/join'), {
+        displayName: unique('Persona'),
+        email: `${unique('ana')}@correo.test`,
+        password: 'clave123',
+      });
+    expect(ok<OrgProfile>(await visitor(org).get(org.path())).full).toBe(false);
+    const replies = await Promise.all(Array.from({ length: 4 }, join));
+    expect(replies.map((reply) => reply.status).toSorted()).toEqual([204, 204, 409, 409]);
+    expect(errorOf(replies.find((reply) => reply.status === 409)!).code).toBe('event_full');
+    expect(ok<OrgProfile>(await visitor(org).get(org.path())).full).toBe(true);
+    // Lo que añade la organización no cuenta con ese tope.
+    ok(await org.owner.post(org.path('/admin/people'), { people: [{ displayName: 'Añadida a mano' }] }));
   });
 
   it('quien ya tiene cuenta se une a otra organización con su sesión', async () => {
@@ -323,6 +372,23 @@ describe('manejar personas', () => {
     });
     ok(await change('clave123'));
     expect((await ana.get(org.path('/challenges'))).status).toBe(200);
+  });
+
+  it('cambiar el correo pide la contraseña, y el nuevo sirve para entrar', async () => {
+    const [org, other] = await Promise.all([api.createOrganization(), api.createOrganization()]);
+    const email = `${unique('nuevo')}@correo.test`;
+    const change = (body: object) => org.owner.put('/session/email', { email, password: 'otra', ...body });
+    expect(errorOf(await change({})).fields).toEqual({ password: 'Esa no es tu contraseña.' });
+    const password = 'una clave larga';
+    expect(errorOf(await change({ password, email: other.input.account!.email })).fields).toEqual({
+      email: 'Ese correo ya tiene otra cuenta.',
+    });
+    ok(await change({ password }));
+    const enter = (identifier: string) => visitor(org).post(org.path('/session'), { identifier, password });
+    expect((await enter(org.input.account!.email)).status).toBe(401);
+    ok(await enter(email));
+    const ana = await org.join('Ana');
+    expect(errorOf(await ana.put('/session/email', { email, password: 'clave123' })).code).toBe('no_email');
   });
 
   it('después de terminar no se inscribe nadie más', async () => {

@@ -1,4 +1,4 @@
-type Cell = string | number;
+export type Cell = string | number;
 
 /**
  * Tabla para abrir en Excel o LibreOffice. Los nombres los escriben los participantes, así que una celda

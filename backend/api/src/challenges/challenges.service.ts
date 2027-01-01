@@ -14,7 +14,7 @@ import {
 } from '@innovaverso/contracts';
 import { Injectable } from '@nestjs/common';
 import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm';
-import { type OrgContext, staff, type TeamRow } from '../core/context.js';
+import { isIncomplete, type OrgContext, staff, type TeamRow } from '../core/context.js';
 import { Database, type Tx } from '../core/database.js';
 import { forbidden, notFound, tooMany } from '../core/errors.js';
 import { LiveBus } from '../core/live-bus.js';
@@ -449,6 +449,8 @@ export class ChallengesService {
 
 export function requireTeam(ctx: OrgContext): TeamRow {
   if (!ctx.participant) throw forbidden('not_enrolled', 'Primero inscríbete en el evento.');
+  if (isIncomplete(ctx))
+    throw forbidden('incomplete', 'Te faltan datos que pide la organización. Complétalos en «Mi cuenta».');
   const { team } = ctx.participant;
   if (!team)
     throw forbidden('team_required', 'Para participar necesitas un equipo. Crea uno o únete con un código.');

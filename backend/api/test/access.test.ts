@@ -48,6 +48,7 @@ const authorRoutes = [
   'POST /o/{slug}/admin/sites',
   'GET /o/{slug}/admin/sites/example',
   'GET /o/{slug}/admin/sites/{id}/{name}',
+  'POST /o/{slug}/admin/lists',
   'GET /o/{slug}/admin/overview',
   'POST /o/{slug}/admin/alerts/{challenge}/remove-requirements',
   'GET /o/{slug}/admin/submissions',

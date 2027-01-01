@@ -1,25 +1,25 @@
 import {
-  type AdminTeam,
-  type CreateTeamInput,
   type MyTeam,
+  mergeFieldValues,
   normalizeCode,
   type PersonCard,
+  type PersonProfile,
   plural,
   type TeamCard,
   type TeamDetail,
 } from '@innovaverso/contracts';
 import { Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
-import { audit } from '../core/audit.js';
 import { type OrgContext, staff, type TeamRow } from '../core/context.js';
 import { Database, type Tx } from '../core/database.js';
-import { ApiError, badField, conflict, forbidden, isDuplicate, notFound } from '../core/errors.js';
+import { badField, conflict, forbidden, notFound } from '../core/errors.js';
 import { Limits } from '../core/limits.js';
 import { LiveBus } from '../core/live-bus.js';
 import { newCode } from '../core/secrets.js';
 import {
   awards,
   challenges,
+  events,
   hintUnlocks,
   memberships,
   participants,
@@ -28,10 +28,20 @@ import {
   teams,
 } from '../database/schema.js';
 import { frozenAt, requireNotEnded } from '../events/event-view.js';
+import { publicFacts, readDetails } from '../fields/details.js';
 import type { Score } from '../scoreboard/score.js';
 import { findTeam, ScoreboardService } from '../scoreboard/scoreboard.service.js';
-import { createTeam } from './create-team.js';
+import { awardView } from './award-view.js';
+import { createTeam, renameTeam } from './create-team.js';
+import { leaveTeam } from './team-members.js';
 
+interface TeamInput {
+  name: string;
+  divisionId?: string | undefined;
+  details?: Record<string, string> | undefined;
+}
+
+/** Lo que los participantes ven de los equipos y de las personas, y lo que hacen con el suyo. */
 @Injectable()
 export class TeamsService {
   constructor(
@@ -73,6 +83,7 @@ export class TeamsService {
             eq(participants.eventId, ctx.event.id),
             eq(memberships.blocked, false),
             sql`${teams.hidden} is not true`,
+            sql`${teams.banned} is not true`,
           ),
         )
         .orderBy(asc(memberships.displayName)),
@@ -82,6 +93,35 @@ export class TeamsService {
       name,
       team: teamId && team ? { id: teamId, name: team } : null,
     }));
+  }
+
+  /** Ficha pública de una persona. Como la de un equipo, respeta el congelado del marcador. */
+  async person(ctx: OrgContext, id: string): Promise<PersonProfile> {
+    return this.db.org(ctx.org.id, async (tx) => {
+      const [row] = await tx
+        .select({ participant: participants, member: memberships, team: teams })
+        .from(participants)
+        .innerJoin(memberships, eq(memberships.id, participants.membershipId))
+        .leftJoin(teams, eq(teams.id, participants.teamId))
+        .where(and(eq(participants.id, id), eq(participants.eventId, ctx.event.id)));
+      const mate = !!row?.team && row.team.id === ctx.participant?.team?.id;
+      const live = staff(ctx) || mate || ctx.participant?.id === id;
+      const isListed = row && !row.member.blocked && !row.team?.hidden && !row.team?.banned;
+      if (!row || !(isListed || live)) throw notFound('Esa persona ya no está disponible.');
+      const { challenges: values } = await this.scoreboard.score(ctx, live);
+      const solved = await this.solved(tx, values, eq(solves.membershipId, row.member.id), {
+        eventId: ctx.event.id,
+        until: live ? null : frozenAt(ctx.event),
+      });
+      return {
+        id,
+        name: row.member.displayName,
+        team: row.team && { id: row.team.id, name: row.team.name },
+        facts: publicFacts(ctx.fields.person, row.member.details),
+        solves: solved.map(({ by: _, ...solve }) => solve),
+        points: solved.reduce((total, solve) => total + solve.points, 0),
+      };
+    });
   }
 
   /** Ficha pública de un equipo; respeta el congelado del marcador. */
@@ -120,14 +160,29 @@ export class TeamsService {
         isCaptain: ctx.participant!.isCaptain,
         hintsCost: spent!.total,
         totalTeams: ranking.teams.length,
+        started: await hasStarted(tx, team.id),
+        details: team.details,
       };
     });
   }
 
-  async create(ctx: OrgContext, input: CreateTeamInput): Promise<void> {
+  async create(ctx: OrgContext, { name, divisionId, details }: TeamInput): Promise<void> {
     const participant = this.requireFreePerson(ctx);
+    const { teamCreation, maxTeams, id: eventId } = ctx.event;
+    if (!teamCreation)
+      throw forbidden('teams_by_staff', 'En este evento, los equipos los arma la organización.');
+    const values = readDetails(ctx.fields.team, details);
     await this.db.org(ctx.org.id, async (tx) => {
-      const team = await createTeam(tx, ctx, input);
+      if (maxTeams !== null) {
+        // Dos equipos a la vez no pueden ocupar el último lugar.
+        await tx.select({ id: events.id }).from(events).where(eq(events.id, eventId)).for('update');
+        if ((await tx.$count(teams, eq(teams.eventId, eventId))) >= maxTeams)
+          throw conflict(
+            'teams_full',
+            `Ya están los ${plural(maxTeams, 'equipo', 'equipos')} que admite el evento. Únete a uno con su código.`,
+          );
+      }
+      const team = await createTeam(tx, ctx, { name, divisionId, details: values });
       const moved = await tx
         .update(participants)
         .set({ teamId: team.id, isCaptain: true })
@@ -163,149 +218,84 @@ export class TeamsService {
 
   /** Se puede salir hasta que el equipo envía su primera respuesta. */
   async leave(ctx: OrgContext): Promise<void> {
-    const team = ctx.participant?.team;
-    if (!team || ctx.event.mode === 'individual') throw notFound('Todavía no tienes equipo.');
+    const team = this.requireOwnTeam(ctx);
+    await this.changeMembers(ctx, team, (tx) => leaveTeam(tx, ctx.participant!.id, team.id));
+  }
+
+  /** Quien encabeza el equipo saca a otra persona. */
+  async removeMember(ctx: OrgContext, participantId: string): Promise<void> {
+    const team = this.requireCaptain(ctx);
+    if (participantId === ctx.participant!.id)
+      throw conflict('yourself', 'Para irte tú, usa «Salir del equipo».');
+    await this.changeMembers(ctx, team, async (tx) => {
+      await this.requireMate(tx, team, participantId);
+      await leaveTeam(tx, participantId, team.id);
+    });
+  }
+
+  /** Deshace el equipo: sus personas siguen inscritas y pueden armar otro. */
+  async dissolve(ctx: OrgContext): Promise<void> {
+    const team = this.requireCaptain(ctx);
+    await this.changeMembers(ctx, team, async (tx) => {
+      await tx
+        .update(participants)
+        .set({ teamId: null, isCaptain: false })
+        .where(eq(participants.teamId, team.id));
+      await tx.delete(teams).where(eq(teams.id, team.id));
+    });
+  }
+
+  async update(
+    ctx: OrgContext,
+    input: {
+      name?: string | undefined;
+      captainId?: string | undefined;
+      details?: Record<string, string> | undefined;
+    },
+  ): Promise<void> {
+    const team = this.requireCaptain(ctx);
+    if (input.name && input.name !== team.name && !ctx.event.nameChanges)
+      throw forbidden('names_locked', 'La organización no deja cambiar los nombres.');
+    const details =
+      input.details &&
+      readDetails(ctx.fields.team, mergeFieldValues(ctx.fields.team, team.details, input.details));
     await this.db.org(ctx.org.id, async (tx) => {
-      if ((await tx.$count(submissions, eq(submissions.teamId, team.id))) > 0)
-        throw forbidden(
-          'team_started',
-          'Tu equipo ya envió respuestas. Para cambiar de equipo, pídelo a la organización.',
-        );
-      await this.removeFromTeam(tx, ctx.participant!.id, team.id);
+      if (details) await tx.update(teams).set({ details }).where(eq(teams.id, team.id));
+      if (input.name && input.name !== team.name) await renameTeam(tx, team.id, input.name);
+      if (input.captainId) {
+        await this.requireMate(tx, team, input.captainId);
+        await tx
+          .update(participants)
+          .set({ isCaptain: sql`${participants.id} = ${input.captainId}` })
+          .where(eq(participants.teamId, team.id));
+      }
       await this.live.publish(tx, ctx.org.id, { type: 'scoreboard' });
     });
   }
 
   async renewCode(ctx: OrgContext): Promise<{ joinCode: string }> {
-    const { team, isCaptain } = ctx.participant ?? {};
-    if (!team || !isCaptain)
-      throw forbidden('captain_only', 'Solo quien creó el equipo puede cambiar el código.');
+    const team = this.requireCaptain(ctx);
     const joinCode = newCode();
     await this.db.org(ctx.org.id, (tx) => tx.update(teams).set({ joinCode }).where(eq(teams.id, team.id)));
     return { joinCode };
   }
 
-  // Administración
-
-  async adminList(ctx: OrgContext): Promise<AdminTeam[]> {
-    const score = await this.scoreboard.score(ctx, true);
-    return this.db.org(ctx.org.id, async (tx) => {
-      const rows = await tx.select().from(teams).where(eq(teams.eventId, ctx.event.id));
-      const people = await tx
-        .select({
-          teamId: participants.teamId,
-          id: memberships.id,
-          name: memberships.displayName,
-          isCaptain: participants.isCaptain,
-        })
-        .from(participants)
-        .innerJoin(memberships, eq(memberships.id, participants.membershipId))
-        .where(eq(participants.eventId, ctx.event.id))
-        .orderBy(desc(participants.isCaptain), asc(memberships.displayName));
-      const extra = await tx
-        .select()
-        .from(awards)
-        .where(eq(awards.eventId, ctx.event.id))
-        .orderBy(desc(awards.createdAt));
-      const byId = new Map(rows.map((row) => [row.id, row]));
-      return [...score.teams, ...score.unranked].flatMap((scored) => {
-        const team = byId.get(scored.id);
-        if (!team) return [];
-        return {
-          id: team.id,
-          name: team.name,
-          division: ctx.divisions.find((division) => division.id === team.divisionId) ?? null,
-          members: people
-            .filter((person) => person.teamId === team.id)
-            .map(({ id, name, isCaptain }) => ({ id, name, isCaptain })),
-          points: scored.points,
-          position: scored.position,
-          hidden: team.hidden,
-          banned: team.banned,
-          joinCode: team.joinCode,
-          awards: extra.filter((award) => award.teamId === team.id).map(awardView),
-        };
-      });
-    });
-  }
-
-  async adminUpdate(
+  /** Quién forma un equipo solo cambia antes de su primera respuesta, y si no lo armó la organización. */
+  private async changeMembers(
     ctx: OrgContext,
-    id: string,
-    changes: {
-      name?: string | undefined;
-      divisionId?: string | null | undefined;
-      hidden?: boolean | undefined;
-      banned?: boolean | undefined;
-    },
+    team: TeamRow,
+    work: (tx: Tx) => Promise<void>,
   ): Promise<void> {
-    if (changes.divisionId && !ctx.divisions.some((division) => division.id === changes.divisionId))
-      throw badField('divisionId', 'Esa división ya no existe. Elige otra');
+    if (!ctx.event.teamCreation)
+      throw forbidden('teams_by_staff', 'Los equipos los arma la organización. Pídele el cambio.');
     await this.db.org(ctx.org.id, async (tx) => {
-      const team = await this.find(tx, ctx, id);
-      if (Object.values(changes).every((value) => value === undefined)) return;
-      try {
-        await tx.update(teams).set(changes).where(eq(teams.id, id));
-      } catch (error) {
-        if (!isDuplicate(error, 'teams_unique_name')) throw error;
-        throw new ApiError(409, 'name_taken', 'Ya hay otro equipo con ese nombre.', {
-          name: 'Ya hay otro equipo con ese nombre.',
-        });
-      }
-      await audit(tx, ctx, describeChange(team, changes));
+      // Bloquea el equipo: nadie se une mientras se deshace.
+      await tx.select({ id: teams.id }).from(teams).where(eq(teams.id, team.id)).for('update');
+      if (await hasStarted(tx, team.id))
+        throw forbidden('team_started', 'Tu equipo ya envió respuestas. Pide el cambio a la organización.');
+      await work(tx);
       await this.live.publish(tx, ctx.org.id, { type: 'scoreboard' });
     });
-  }
-
-  async award(ctx: OrgContext, id: string, points: number, reason: string): Promise<void> {
-    await this.db.org(ctx.org.id, async (tx) => {
-      const team = await this.find(tx, ctx, id);
-      await tx
-        .insert(awards)
-        .values({ orgId: ctx.org.id, eventId: ctx.event.id, teamId: id, points, reason });
-      const amount = plural(Math.abs(points), 'punto', 'puntos');
-      await audit(tx, ctx, `${points > 0 ? 'dio' : 'quitó'} ${amount} a «${team.name}»: ${reason}`);
-      await this.live.publish(tx, ctx.org.id, { type: 'scoreboard' });
-    });
-  }
-
-  async removeAward(ctx: OrgContext, id: string, awardId: string): Promise<void> {
-    await this.db.org(ctx.org.id, async (tx) => {
-      const team = await this.find(tx, ctx, id);
-      const [award] = await tx
-        .delete(awards)
-        .where(and(eq(awards.id, awardId), eq(awards.teamId, id)))
-        .returning();
-      if (!award) throw notFound('Esos puntos ya se habían quitado.');
-      await audit(
-        tx,
-        ctx,
-        `anuló ${plural(Math.abs(award.points), 'punto', 'puntos')} de «${team.name}» (${award.reason})`,
-      );
-      await this.live.publish(tx, ctx.org.id, { type: 'scoreboard' });
-    });
-  }
-
-  /** Saca a una persona de su equipo; si queda vacío y sin puntos, el equipo desaparece. */
-  async removeFromTeam(tx: Tx, participantId: string, teamId: string): Promise<void> {
-    await tx
-      .update(participants)
-      .set({ teamId: null, isCaptain: false })
-      .where(eq(participants.id, participantId));
-    const rest = await tx
-      .select()
-      .from(participants)
-      .where(eq(participants.teamId, teamId))
-      .orderBy(asc(participants.createdAt));
-    if (rest.length > 0) {
-      if (!rest.some((person) => person.isCaptain))
-        await tx.update(participants).set({ isCaptain: true }).where(eq(participants.id, rest[0]!.id));
-      return;
-    }
-    const used =
-      (await tx.$count(submissions, eq(submissions.teamId, teamId))) +
-      (await tx.$count(awards, eq(awards.teamId, teamId)));
-    if (used === 0) await tx.delete(teams).where(eq(teams.id, teamId));
   }
 
   private requireFreePerson(ctx: OrgContext) {
@@ -317,13 +307,25 @@ export class TeamsService {
     return ctx.participant;
   }
 
-  private async find(tx: Tx, ctx: OrgContext, id: string): Promise<TeamRow> {
-    const [team] = await tx
-      .select()
-      .from(teams)
-      .where(and(eq(teams.id, id), eq(teams.eventId, ctx.event.id)));
-    if (!team) throw notFound('Ese equipo ya no existe.');
+  private requireOwnTeam(ctx: OrgContext): TeamRow {
+    const team = ctx.participant?.team;
+    if (!team || ctx.event.mode === 'individual') throw notFound('Todavía no tienes equipo.');
     return team;
+  }
+
+  private requireCaptain(ctx: OrgContext): TeamRow {
+    const team = this.requireOwnTeam(ctx);
+    if (!ctx.participant!.isCaptain)
+      throw forbidden('captain_only', 'Solo quien encabeza el equipo puede hacer este cambio.');
+    return team;
+  }
+
+  private async requireMate(tx: Tx, team: TeamRow, participantId: string): Promise<void> {
+    const found = await tx.$count(
+      participants,
+      and(eq(participants.id, participantId), eq(participants.teamId, team.id)),
+    );
+    if (found === 0) throw notFound('Esa persona ya no está en tu equipo.');
   }
 
   private async describe(
@@ -335,12 +337,49 @@ export class TeamsService {
     until: Date | null,
   ): Promise<TeamDetail> {
     const people = await tx
-      .select({ id: participants.id, name: memberships.displayName, isCaptain: participants.isCaptain })
+      .select({
+        id: participants.id,
+        name: memberships.displayName,
+        isCaptain: participants.isCaptain,
+        details: memberships.details,
+      })
       .from(participants)
       .innerJoin(memberships, eq(memberships.id, participants.membershipId))
       .where(eq(participants.teamId, team.id))
       .orderBy(desc(participants.isCaptain), asc(memberships.displayName));
-    const solved = await tx
+    const extra = await tx
+      .select()
+      .from(awards)
+      .where(eq(awards.teamId, team.id))
+      .orderBy(desc(awards.createdAt));
+    return {
+      id: team.id,
+      name: team.name,
+      division: ctx.divisions.find((division) => division.id === team.divisionId) ?? null,
+      members: people.length,
+      points: findTeam(values, team.id)?.points ?? 0,
+      position: findTeam(ranking, team.id)?.position ?? null,
+      // En un evento individual, la ficha del equipo es la de su única persona.
+      facts:
+        ctx.event.mode === 'individual'
+          ? publicFacts(ctx.fields.person, people[0]?.details ?? {})
+          : publicFacts(ctx.fields.team, team.details),
+      people: people.map(({ details: _, ...person }) => person),
+      solves: await this.solved(tx, values.challenges, eq(solves.teamId, team.id), {
+        eventId: ctx.event.id,
+        until,
+      }),
+      awards: extra.filter((award) => !until || award.createdAt <= until).map(awardView),
+    };
+  }
+
+  private async solved(
+    tx: Tx,
+    values: Score['challenges'],
+    who: ReturnType<typeof eq>,
+    { eventId, until }: { eventId: string; until: Date | null },
+  ) {
+    const rows = await tx
       .select({
         challengeId: challenges.id,
         name: challenges.name,
@@ -351,50 +390,17 @@ export class TeamsService {
       .from(solves)
       .innerJoin(challenges, eq(challenges.id, solves.challengeId))
       .innerJoin(memberships, eq(memberships.id, solves.membershipId))
-      .where(and(eq(solves.teamId, team.id), eq(challenges.state, 'visible')))
+      .where(and(eq(solves.eventId, eventId), who, eq(challenges.state, 'visible')))
       .orderBy(desc(solves.createdAt));
-    const extra = await tx
-      .select()
-      .from(awards)
-      .where(eq(awards.teamId, team.id))
-      .orderBy(desc(awards.createdAt));
-    const inTime = (row: { at: Date }) => !until || row.at <= until;
-    return {
-      id: team.id,
-      name: team.name,
-      division: ctx.divisions.find((division) => division.id === team.divisionId) ?? null,
-      members: people.length,
-      points: findTeam(values, team.id)?.points ?? 0,
-      position: findTeam(ranking, team.id)?.position ?? null,
-      people,
-      solves: solved.filter(inTime).map((row) => ({
+    return rows
+      .filter((row) => !until || row.at <= until)
+      .map((row) => ({
         ...row,
-        points: values.challenges.get(row.challengeId)?.points ?? 0,
+        points: values.get(row.challengeId)?.points ?? 0,
         at: row.at.toISOString(),
-      })),
-      awards: extra.filter((award) => !until || award.createdAt <= until).map(awardView),
-    };
+      }));
   }
 }
 
-const awardView = (award: typeof awards.$inferSelect) => ({
-  id: award.id,
-  points: award.points,
-  reason: award.reason,
-  at: award.createdAt.toISOString(),
-});
-
-function describeChange(
-  team: TeamRow,
-  changes: { name?: string | undefined; hidden?: boolean | undefined; banned?: boolean | undefined },
-): string {
-  if (changes.banned !== undefined)
-    return changes.banned ? `sancionó al equipo «${team.name}»` : `quitó la sanción al equipo «${team.name}»`;
-  if (changes.hidden !== undefined)
-    return changes.hidden
-      ? `quitó del marcador al equipo «${team.name}»`
-      : `volvió a mostrar en el marcador al equipo «${team.name}»`;
-  if (changes.name && changes.name !== team.name)
-    return `cambió el nombre del equipo «${team.name}» a «${changes.name}»`;
-  return `cambió la división del equipo «${team.name}»`;
-}
+const hasStarted = async (tx: Tx, teamId: string): Promise<boolean> =>
+  (await tx.$count(submissions, eq(submissions.teamId, teamId))) > 0;

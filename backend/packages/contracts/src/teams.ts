@@ -1,15 +1,26 @@
 import { z } from 'zod';
 import { idSchema, lineSchema } from './common.js';
 import type { Division } from './events.js';
+import { type FieldValues, fieldValuesSchema } from './fields.js';
 
 export const createTeamSchema = z.object({
   name: lineSchema(2, 40),
   divisionId: idSchema.optional(),
+  details: fieldValuesSchema.optional(),
 });
 export type CreateTeamInput = z.input<typeof createTeamSchema>;
 
 export const joinTeamSchema = z.object({ code: lineSchema(4, 20) });
 export type JoinTeamInput = z.input<typeof joinTeamSchema>;
+
+/** Lo que puede cambiar quien encabeza el equipo. */
+export const myTeamUpdateSchema = z.object({
+  name: lineSchema(2, 40).optional(),
+  /** Pasa el equipo a otra de sus personas. */
+  captainId: idSchema.optional(),
+  details: fieldValuesSchema.optional(),
+});
+export type MyTeamUpdate = z.input<typeof myTeamUpdateSchema>;
 
 export interface TeamCard {
   id: string;
@@ -37,7 +48,14 @@ export interface TeamAward {
   at: string;
 }
 
+/** Un dato público, tal como se lee. */
+export interface Fact {
+  label: string;
+  value: string;
+}
+
 export interface TeamDetail extends TeamCard {
+  facts: Fact[];
   people: { id: string; name: string; isCaptain: boolean }[];
   solves: TeamSolve[];
   awards: TeamAward[];
@@ -55,10 +73,22 @@ export interface MyTeam extends TeamDetail, TeamStanding {
   isCaptain: boolean;
   /** Puntos gastados en pistas. */
   hintsCost: number;
+  /** Ya envió respuestas: desde entonces solo la organización cambia quién lo forma. */
+  started: boolean;
+  details: FieldValues;
 }
 
 export interface PersonCard {
   id: string;
   name: string;
   team: { id: string; name: string } | null;
+}
+
+/** Lo que los demás participantes ven de una persona. */
+export interface PersonProfile extends PersonCard {
+  facts: Fact[];
+  /** Lo que resolvió ella, dentro de su equipo. */
+  solves: Omit<TeamSolve, 'by'>[];
+  /** Lo que valen hoy esos retos. */
+  points: number;
 }

@@ -1,11 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { and, asc, eq } from 'drizzle-orm';
-import { divisions, events, organizations } from '../database/schema.js';
+import { customFields, divisions, events, organizations } from '../database/schema.js';
 import type { OrgContext } from './context.js';
 import { Database } from './database.js';
 import { LiveBus } from './live-bus.js';
 
-type OrgState = Pick<OrgContext, 'org' | 'event' | 'divisions'>;
+type OrgState = Pick<OrgContext, 'org' | 'event' | 'divisions' | 'fields'>;
 
 const lifetime = 10_000;
 
@@ -53,7 +53,17 @@ export class Directory {
         .from(divisions)
         .where(and(eq(divisions.eventId, event!.id)))
         .orderBy(asc(divisions.position), asc(divisions.name));
-      return { org, event: event!, divisions: list };
+      const rows = await tx.select().from(customFields).orderBy(asc(customFields.position));
+      const fields = (owner: 'person' | 'team') =>
+        rows
+          .filter((row) => row.owner === owner)
+          .map(({ orgId: _, owner: __, position: ___, ...field }) => field);
+      return {
+        org,
+        event: event!,
+        divisions: list,
+        fields: { person: fields('person'), team: fields('team') },
+      };
     });
   }
 }

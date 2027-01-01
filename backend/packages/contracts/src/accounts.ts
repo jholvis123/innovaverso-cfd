@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { idSchema, lineSchema } from './common.js';
+import { type FieldValues, fieldValuesSchema } from './fields.js';
 
 export const ROLES = ['player', 'author', 'admin', 'owner'] as const;
 export type Role = (typeof ROLES)[number];
@@ -77,6 +78,7 @@ export const joinSchema = z.object({
   code: z.string().trim().max(40).optional(),
   invitation: z.string().trim().max(200).optional(),
   divisionId: idSchema.optional(),
+  details: fieldValuesSchema.optional(),
 });
 export type JoinInput = z.input<typeof joinSchema>;
 export type Join = z.output<typeof joinSchema>;
@@ -92,6 +94,29 @@ export const changePasswordSchema = z.object({
   newPassword: playerPasswordSchema,
 });
 export type ChangePasswordInput = z.input<typeof changePasswordSchema>;
+
+// La propia cuenta
+
+export interface MyAccount {
+  displayName: string;
+  /** Correo o usuario con el que entra. */
+  login: string;
+  /** Entra con un usuario, sin correo. */
+  hasUsername: boolean;
+  details: FieldValues;
+}
+
+export const myAccountSchema = z.object({
+  displayName: lineSchema(2, 40),
+  details: fieldValuesSchema,
+});
+export type MyAccountInput = z.input<typeof myAccountSchema>;
+
+export const changeEmailSchema = z.object({
+  email: emailSchema,
+  password: z.string('Escribe tu contraseña').min(1, 'Escribe tu contraseña').max(128),
+});
+export type ChangeEmailInput = z.input<typeof changeEmailSchema>;
 
 export interface InvitationInfo {
   role: Role;

@@ -16,7 +16,7 @@ type ChallengeInfo = {
   /** Retos que hay que resolver antes. Uno oculto no cuenta: nadie podría cumplirlo. */
   requires: string[];
 };
-type Snapshot = Score & { list: ChallengeInfo[] };
+export type Snapshot = Score & { list: ChallengeInfo[] };
 type Entries = Map<string, { expires: number; snapshot: Promise<Snapshot> }>;
 
 /** Plazo máximo de un cálculo guardado, por si se pierde algún aviso de cambio. */

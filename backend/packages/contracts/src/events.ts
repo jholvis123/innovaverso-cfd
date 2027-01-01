@@ -43,6 +43,36 @@ const repeatedDivisions = 'Hay divisiones repetidas';
 const areDifferent = (names: string[]) =>
   new Set(names.map((name) => name.toLowerCase())).size === names.length;
 
+/** Dominio de correo que se acepta: `empresa.com` o, con todos los que cuelgan de él, `*.edu.bo`. */
+const emailDomainSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .transform((text) => text.replace(/^@/, ''))
+  .pipe(
+    z
+      .string()
+      .max(253)
+      .regex(/^(\*\.)?([a-z0-9-]+\.)+[a-z]{2,}$/, 'Escribe dominios como empresa.com o *.edu.bo'),
+  );
+
+/** Con la lista vacía vale cualquier correo. */
+export function isEmailAllowed(email: string, domains: readonly string[]): boolean {
+  const domain = email.slice(email.lastIndexOf('@') + 1).toLowerCase();
+  return (
+    domains.length === 0 ||
+    domains.some((item) => (item.startsWith('*.') ? domain.endsWith(item.slice(1)) : domain === item))
+  );
+}
+
+/** Cuántas personas o equipos caben; `null` si no hay tope. */
+const seatsSchema = z
+  .number('Escribe un número')
+  .int('Usa un número entero')
+  .min(1, 'Usa al menos 1')
+  .max(100_000, 'Usa como máximo 100.000')
+  .nullable();
+
 const eventFields = z.object({
   name: lineSchema(3, 80),
   startsAt: dateSchema,
@@ -75,6 +105,14 @@ export const eventSettingsSchema = eventFields
       .int('Usa un número entero')
       .min(1, 'Usa al menos 1')
       .max(20, 'Usa como máximo 20'),
+    /** Topes de la inscripción. Lo que añade la organización a mano no los tiene en cuenta. */
+    maxPeople: seatsSchema,
+    maxTeams: seatsSchema,
+    emailDomains: z.array(emailDomainSchema).max(50, 'Usa como máximo 50 dominios'),
+    /** Los participantes arman sus equipos. Si no, los arma la organización. */
+    teamCreation: z.boolean(),
+    /** Cada quien puede cambiar su nombre y el de su equipo. */
+    nameChanges: z.boolean(),
     /** El marcador público deja de moverse a partir de esta hora. */
     freezeAt: dateSchema.nullable(),
     /** El marcador se puede ver sin entrar. */
@@ -109,6 +147,9 @@ export interface EventSummary {
   mode: EventMode;
   registration: Registration;
   maxTeamSize: number;
+  emailDomains: string[];
+  teamCreation: boolean;
+  nameChanges: boolean;
   startsAt: string;
   endsAt: string;
   freezeAt: string | null;

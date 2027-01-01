@@ -3,12 +3,13 @@ import { Injectable } from '@nestjs/common';
 import { betterAuth } from 'better-auth';
 import { fromNodeHeaders } from 'better-auth/node';
 import { oneTimeToken } from 'better-auth/plugins/one-time-token';
+import { eq } from 'drizzle-orm';
 import type { Request, Response } from 'express';
 import { Config } from '../core/config.js';
 import type { SessionUser } from '../core/context.js';
 import { Database, type Tx } from '../core/database.js';
-import { ApiError, badField, conflict, isDuplicate } from '../core/errors.js';
-import { accounts, sessions, users, verifications } from '../database/schema.js';
+import { ApiError, badField, conflict, forbidden, isDuplicate } from '../core/errors.js';
+import { accounts, memberships, sessions, users, verifications } from '../database/schema.js';
 
 const days = 24 * 60 * 60;
 
@@ -43,7 +44,10 @@ function createAuth(config: Config, db: Database) {
 export class AuthService {
   private readonly auth: ReturnType<typeof createAuth>;
 
-  constructor(config: Config, db: Database) {
+  constructor(
+    config: Config,
+    private readonly db: Database,
+  ) {
     this.auth = createAuth(config, db);
   }
 
@@ -78,10 +82,71 @@ export class AuthService {
       return user!.id;
     } catch (error) {
       if (!isDuplicate(error, 'users_email_unique')) throw error;
-      const message = field.endsWith('username')
-        ? 'Ese usuario ya existe. Elige otro.'
-        : 'Ese correo ya tiene una cuenta. Entra con tu contraseña.';
-      throw new ApiError(409, 'account_exists', message, { [field]: message });
+      throw accountExists(
+        field,
+        field.endsWith('username')
+          ? takenUsername
+          : 'Ese correo ya tiene una cuenta. Entra con tu contraseña.',
+      );
+    }
+  }
+
+  /** Cuentas con usuario para una lista de personas. Devuelve el identificador de cada usuario. */
+  async createUsernames(
+    tx: Tx,
+    orgId: string,
+    list: { name: string; username: string; passwordHash: string | null }[],
+  ): Promise<Map<string, string>> {
+    try {
+      const rows = await tx
+        .insert(users)
+        .values(
+          list.map(({ name, username }) => ({ name, email: AuthService.usernameEmail(orgId, username) })),
+        )
+        .returning({ id: users.id, email: users.email });
+      const ids = new Map(rows.map(({ id, email }) => [email.slice(0, email.indexOf('@')), id]));
+      await tx.insert(accounts).values(
+        list.map(({ username, passwordHash }) => ({
+          userId: ids.get(username)!,
+          accountId: ids.get(username)!,
+          providerId: 'credential',
+          password: passwordHash,
+        })),
+      );
+      return ids;
+    } catch (error) {
+      if (!isDuplicate(error, 'users_email_unique')) throw error;
+      throw conflict('account_exists', 'Uno de esos usuarios se acaba de ocupar. Vuelve a intentarlo.');
+    }
+  }
+
+  async changeUsername(tx: Tx, orgId: string, member: { id: string; userId: string }, username: string) {
+    const email = AuthService.usernameEmail(orgId, username);
+    await this.saveEmail(tx, member.userId, email, accountExists('username', takenUsername));
+    await tx.update(memberships).set({ username }).where(eq(memberships.id, member.id));
+  }
+
+  /** El correo es de la cuenta: cambia en todas las organizaciones de la persona. */
+  async changeEmail(user: SessionUser, email: string, password: string): Promise<void> {
+    if (user.email.endsWith('.users.invalid'))
+      throw forbidden('no_email', 'Tu cuenta entra con un usuario, sin correo.');
+    const [account] = await this.db.global.select().from(accounts).where(eq(accounts.userId, user.id));
+    const context = await this.auth.$context;
+    const isRight =
+      account?.password && (await context.password.verify({ hash: account.password, password }));
+    if (!isRight) throw badField('password', 'Esa no es tu contraseña.');
+    const taken = accountExists('email', 'Ese correo ya tiene otra cuenta.');
+    await this.saveEmail(this.db.global, user.id, email, taken);
+  }
+
+  private async saveEmail(db: Pick<Tx, 'update'>, id: string, email: string, taken: ApiError): Promise<void> {
+    try {
+      await db
+        .update(users)
+        .set({ email, emailVerified: false, updatedAt: new Date() })
+        .where(eq(users.id, id));
+    } catch (error) {
+      throw isDuplicate(error, 'users_email_unique') ? taken : error;
     }
   }
 
@@ -142,6 +207,16 @@ export class AuthService {
     return (await this.auth.$context).password.hash(password);
   }
 
+  /** Van de tres en tres: así queda sitio para quien quiera entrar mientras tanto. */
+  async hashPasswords(passwords: string[]): Promise<string[]> {
+    const hashes: string[] = [];
+    for (let start = 0; start < passwords.length; start += 3)
+      hashes.push(
+        ...(await Promise.all(passwords.slice(start, start + 3).map((text) => this.hashPassword(text)))),
+      );
+    return hashes;
+  }
+
   private async run(response: Response, action: () => Promise<{ headers: Headers }>): Promise<void> {
     try {
       const { headers } = await action();
@@ -155,3 +230,7 @@ export class AuthService {
     }
   }
 }
+
+const takenUsername = 'Ese usuario ya existe. Elige otro.';
+const accountExists = (field: string, message: string) =>
+  new ApiError(409, 'account_exists', message, { [field]: message });

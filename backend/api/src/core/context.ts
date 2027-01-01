@@ -1,4 +1,4 @@
-import { type Division, isStaff, type Role } from '@innovaverso/contracts';
+import { type CustomFields, type Division, isStaff, missingFields, type Role } from '@innovaverso/contracts';
 import { createParamDecorator, type ExecutionContext } from '@nestjs/common';
 import type { Request } from 'express';
 import type { divisions, events, memberships, organizations, teams } from '../database/schema.js';
@@ -26,6 +26,7 @@ export interface OrgContext {
   org: OrgRow;
   event: EventRow;
   divisions: Division[];
+  fields: CustomFields;
   user: SessionUser | null;
   member: MemberRow | null;
   participant: ParticipantContext | null;
@@ -46,3 +47,7 @@ export const CurrentUser = createParamDecorator(
 );
 
 export const staff = (ctx: OrgContext): boolean => isStaff(ctx.member?.role as Role | undefined);
+
+/** Participa, pero le faltan datos que la organización pide a todas las personas. */
+export const isIncomplete = ({ participant, member, fields }: OrgContext): boolean =>
+  participant !== null && missingFields(fields.person, member!.details).length > 0;

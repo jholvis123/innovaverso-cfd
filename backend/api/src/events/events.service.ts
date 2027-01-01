@@ -1,4 +1,4 @@
-import type { AdminEvent, CopyEventInput, EventListItem, EventSettingsInput } from '@innovaverso/contracts';
+import type { AdminEvent, CopyEvent, EventListItem, EventSettingsInput } from '@innovaverso/contracts';
 import { Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { audit } from '../core/audit.js';
@@ -16,6 +16,7 @@ import {
   challenges,
   divisions,
   events,
+  participants,
   teams,
 } from '../database/schema.js';
 import { adminEvent } from './event-view.js';
@@ -32,8 +33,7 @@ export class EventsService {
 
   async update(ctx: OrgContext, input: EventSettingsInput): Promise<void> {
     await this.change(ctx, 'cambió los ajustes del evento', async (tx) => {
-      const hasTeams = (await tx.$count(teams, eq(teams.eventId, ctx.event.id))) > 0;
-      if (hasTeams && input.mode !== ctx.event.mode)
+      if (input.mode !== ctx.event.mode && (await this.hasEntries(tx, ctx.event.id)))
         throw conflict(
           'mode_locked',
           'Ya hay participantes inscritos, así que no se puede cambiar entre individual y por equipos.',
@@ -46,6 +46,11 @@ export class EventsService {
           mode: input.mode,
           registration: input.registration,
           maxTeamSize: input.maxTeamSize,
+          maxPeople: input.maxPeople,
+          maxTeams: input.maxTeams,
+          emailDomains: input.emailDomains,
+          teamCreation: input.teamCreation,
+          nameChanges: input.nameChanges,
           startsAt: new Date(input.startsAt),
           endsAt: new Date(input.endsAt),
           freezeAt: input.freezeAt ? new Date(input.freezeAt) : null,
@@ -102,7 +107,7 @@ export class EventsService {
   }
 
   /** Crea otro evento con las mismas reglas y lo muestra en la página. El anterior se conserva. */
-  create(ctx: OrgContext, input: CopyEventInput): Promise<void> {
+  create(ctx: OrgContext, input: CopyEvent): Promise<void> {
     return this.change(ctx, `creó el evento «${input.name}»`, async (tx) => {
       const { id: _, createdAt: __, ...rules } = ctx.event;
       await tx.update(events).set({ isCurrent: false }).where(eq(events.id, ctx.event.id));
@@ -119,16 +124,16 @@ export class EventsService {
           isCurrent: true,
         })
         .returning();
-      if (ctx.divisions.length > 0)
-        await tx.insert(divisions).values(
-          ctx.divisions.map(({ name }, position) => ({
-            orgId: ctx.org.id,
-            eventId: event!.id,
-            name,
-            position,
-          })),
-        );
+      const newDivisions = new Map<string, string>();
+      for (const [position, { id, name }] of ctx.divisions.entries()) {
+        const [copy] = await tx
+          .insert(divisions)
+          .values({ orgId: ctx.org.id, eventId: event!.id, name, position })
+          .returning({ id: divisions.id });
+        newDivisions.set(id, copy!.id);
+      }
       if (input.copyChallenges) await this.copyChallenges(tx, ctx, event!.id);
+      if (input.copyPeople) await this.copyPeople(tx, ctx, event!.id, newDivisions);
     });
   }
 
@@ -170,7 +175,51 @@ export class EventsService {
     }
   }
 
-  /** Copia retos, respuestas, pistas, archivos y requisitos; no copia equipos, envíos ni puntos. */
+  private async hasEntries(tx: Tx, eventId: string): Promise<boolean> {
+    const count =
+      (await tx.$count(teams, eq(teams.eventId, eventId))) +
+      (await tx.$count(participants, eq(participants.eventId, eventId)));
+    return count > 0;
+  }
+
+  /** Inscribe a las mismas personas con los mismos equipos. Empiezan sin puntos ni sanciones. */
+  private async copyPeople(
+    tx: Tx,
+    ctx: OrgContext,
+    eventId: string,
+    newDivisions: Map<string, string>,
+  ): Promise<void> {
+    const newTeams = new Map<string, string>();
+    for (const team of await tx.select().from(teams).where(eq(teams.eventId, ctx.event.id))) {
+      const { orgId, name, divisionId, hidden, details } = team;
+      const [copy] = await tx
+        .insert(teams)
+        .values({
+          orgId,
+          eventId,
+          name,
+          hidden,
+          details,
+          divisionId: divisionId && newDivisions.get(divisionId),
+          joinCode: newCode(),
+        })
+        .returning({ id: teams.id });
+      newTeams.set(team.id, copy!.id);
+    }
+    const people = await tx.select().from(participants).where(eq(participants.eventId, ctx.event.id));
+    if (people.length > 0)
+      await tx.insert(participants).values(
+        people.map(({ orgId, membershipId, isCaptain, teamId }) => ({
+          orgId,
+          eventId,
+          membershipId,
+          isCaptain,
+          teamId: teamId && newTeams.get(teamId),
+        })),
+      );
+  }
+
+  /** Copia retos, respuestas, pistas, archivos y requisitos; no copia los envíos ni los puntos. */
   private async copyChallenges(tx: Tx, ctx: OrgContext, eventId: string): Promise<void> {
     const rows = await tx.select().from(challenges).where(eq(challenges.eventId, ctx.event.id));
     const newIds = new Map<string, string>();

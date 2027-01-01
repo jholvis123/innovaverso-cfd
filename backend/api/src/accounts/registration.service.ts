@@ -1,8 +1,10 @@
 import {
   emailSchema,
   type InvitationInfo,
+  isEmailAllowed,
   isStaff,
   type Join,
+  mergeFieldValues,
   normalizeCode,
   playerPasswordSchema,
   type Role,
@@ -19,6 +21,7 @@ import { LiveBus } from '../core/live-bus.js';
 import { hashToken } from '../core/secrets.js';
 import {
   accounts,
+  events,
   invitations,
   memberships,
   participants,
@@ -26,7 +29,8 @@ import {
   sessions,
 } from '../database/schema.js';
 import { requireNotEnded } from '../events/event-view.js';
-import { createTeam } from '../teams/create-team.js';
+import { readDetails } from '../fields/details.js';
+import { enroll } from '../teams/team-members.js';
 import { AuthService } from './auth.service.js';
 
 const quarterHour = 15 * 60;
@@ -68,6 +72,7 @@ export class RegistrationService {
     const passwordHash = account && (await this.auth.hashPassword(account.password));
     await this.db.org(ctx.org.id, async (tx) => {
       if (input.invitation) await this.useInvitation(tx, input.invitation);
+      else await this.requireSeat(tx, ctx);
       const userId =
         ctx.user?.id ??
         (await this.auth.createUser(
@@ -75,7 +80,7 @@ export class RegistrationService {
           { ...account!, passwordHash: passwordHash! },
           account!.username ? 'username' : 'email',
         ));
-      await this.enroll(tx, ctx, input, { userId, role, username: account?.username ?? null });
+      await this.addMember(tx, ctx, input, { userId, role, username: account?.username ?? null });
     });
     if (account) await this.auth.signIn(request, response, account.email, account.password);
   }
@@ -115,6 +120,8 @@ export class RegistrationService {
     requireNotEnded(ctx);
     if (ctx.member && isStaff(ctx.member.role))
       throw conflict('staff', 'Organizas este evento, así que no compites en él.');
+    // A quien ya pertenece a la organización no se le vuelve a pedir el correo.
+    if (ctx.user && !ctx.member) this.checkEmail(ctx, ctx.user.email);
     switch (ctx.event.registration) {
       case 'open':
         return;
@@ -142,6 +149,21 @@ export class RegistrationService {
     }
   }
 
+  /** La organización puede aceptar solo sus correos, por ejemplo los de la empresa. */
+  private checkEmail({ event }: OrgContext, email: string): void {
+    if (isEmailAllowed(email, event.emailDomains)) return;
+    throw badField('email', `Este evento solo admite correos de ${event.emailDomains.join(', ')}.`);
+  }
+
+  /** Quien llega con una invitación no ocupa estos lugares: la organización decidió que entrara. */
+  private async requireSeat(tx: Tx, { event }: OrgContext): Promise<void> {
+    if (event.maxPeople === null) return;
+    // Dos personas a la vez no pueden ocupar el último lugar.
+    await tx.select({ id: events.id }).from(events).where(eq(events.id, event.id)).for('update');
+    if ((await tx.$count(participants, eq(participants.eventId, event.id))) >= event.maxPeople)
+      throw conflict('event_full', 'Ya no quedan lugares en este evento.');
+  }
+
   private async useInvitation(tx: Tx, token: string): Promise<void> {
     const invitation = await this.findInvitation(tx, token);
     const [used] = await tx
@@ -157,7 +179,8 @@ export class RegistrationService {
     const password = (staff ? staffPasswordSchema : playerPasswordSchema).safeParse(input.password);
     if (!password.success) throw badField('password', password.error.issues[0]!.message);
     // Solo se puede entrar sin correo a los eventos con código: es la opción para colegios.
-    const canUseUsername = !staff && ctx.event.registration === 'code' && !input.invitation;
+    const canUseUsername =
+      !staff && !input.invitation && ctx.event.registration === 'code' && ctx.event.emailDomains.length === 0;
     if (input.username && canUseUsername) {
       const email = AuthService.usernameEmail(ctx.org.id, input.username);
       return { name: input.displayName, email, password: password.data, username: input.username };
@@ -168,40 +191,35 @@ export class RegistrationService {
         canUseUsername ? 'username' : 'email',
         canUseUsername ? 'Escribe un usuario' : 'Escribe tu correo',
       );
+    if (!input.invitation) this.checkEmail(ctx, email.data);
     return { name: input.displayName, email: email.data, password: password.data, username: null };
   }
 
-  private async enroll(
+  private async addMember(
     tx: Tx,
     ctx: OrgContext,
     input: Join,
     person: { userId: string; role: Role; username: string | null },
   ) {
-    const values = { displayName: input.displayName, role: person.role };
+    const { displayName } = input;
+    const organizes = isStaff(person.role) || isStaff(ctx.member?.role);
+    const saved = ctx.member?.details ?? {};
+    // Estos datos se piden a quien participa, no a quien organiza.
+    const details = organizes
+      ? saved
+      : readDetails(ctx.fields.person, mergeFieldValues(ctx.fields.person, saved, input.details ?? {}));
     const [member] = await tx
       .insert(memberships)
-      .values({ orgId: ctx.org.id, userId: person.userId, username: person.username, ...values })
+      .values({ orgId: ctx.org.id, ...person, displayName, details })
       // Quien ya pertenecía conserva su rol, salvo que la invitación le dé uno mayor.
       .onConflictDoUpdate({
         target: [memberships.orgId, memberships.userId],
-        set: isStaff(person.role) ? values : { displayName: values.displayName },
+        set: { displayName, details, ...(isStaff(person.role) && { role: person.role }) },
       })
       .returning();
     if (isStaff(member!.role)) return;
-
-    let teamId: string | null = null;
-    if (ctx.event.mode === 'individual')
-      teamId = (
-        await createTeam(tx, ctx, { name: input.displayName, divisionId: input.divisionId }, 'displayName')
-      ).id;
-    await tx.insert(participants).values({
-      orgId: ctx.org.id,
-      eventId: ctx.event.id,
-      membershipId: member!.id,
-      teamId,
-      isCaptain: teamId !== null,
-    });
-    if (teamId) await this.live.publish(tx, ctx.org.id, { type: 'scoreboard' });
+    await enroll(tx, ctx, member!, input.divisionId, { nameField: 'displayName' });
+    await this.live.publish(tx, ctx.org.id, { type: 'scoreboard' });
   }
 
   private async findInvitation(tx: Tx, token: string) {

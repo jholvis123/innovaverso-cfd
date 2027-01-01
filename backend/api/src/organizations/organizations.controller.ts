@@ -71,7 +71,7 @@ export class ProfileController {
   /** Todo lo que necesita la web para dibujar la página, con los datos de quien la visita. */
   @Get()
   @Access('public')
-  profile(@Org() ctx: OrgContext): OrgProfile {
+  profile(@Org() ctx: OrgContext): Promise<OrgProfile> {
     return this.organizations.profile(ctx);
   }
 

@@ -1,5 +1,5 @@
 import { Injectable, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
-import { sql } from 'drizzle-orm';
+import { sql, TransactionRollbackError } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import * as schema from '../database/schema.js';
@@ -37,6 +37,17 @@ export class Database implements OnModuleInit, OnApplicationShutdown {
   /** Todo lo que se haga dentro de `work` ve y cambia solo filas de esa organización. */
   org<T>(orgId: string, work: (tx: Tx) => Promise<T>): Promise<T> {
     return this.scoped('app.org_id', orgId, work);
+  }
+
+  /** Hace `work` y lo deshace: descubre los errores antes de empezar algo que tarda. */
+  async rehearse(orgId: string, work: (tx: Tx) => Promise<unknown>): Promise<void> {
+    const undone = this.org(orgId, async (tx) => {
+      await work(tx);
+      tx.rollback();
+    });
+    await undone.catch((error) => {
+      if (!(error instanceof TransactionRollbackError)) throw error;
+    });
   }
 
   /** Acceso a las membresías de una persona, en todas sus organizaciones. */

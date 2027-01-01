@@ -8,6 +8,7 @@ import {
   formatSize,
   formErrors,
   hasRole,
+  isEmailAllowed,
   isStaff,
   joinSchema,
   normalizeCode,
@@ -122,6 +123,11 @@ describe('evento', () => {
     registration: 'code',
     description: '',
     maxTeamSize: 4,
+    maxPeople: null,
+    maxTeams: null,
+    emailDomains: [],
+    teamCreation: true,
+    nameChanges: true,
     publicScoreboard: false,
     freezeAt: null,
     answerPrefix: 'flag',
@@ -146,6 +152,25 @@ describe('evento', () => {
     });
     const repeated = { ...settings, divisions: [{ name: 'Cuarto' }, { name: 'cuarto' }] };
     expect(formErrors(eventSettingsSchema, repeated)).toEqual({ divisions: 'Hay divisiones repetidas' });
+  });
+
+  it('acepta solo los correos de los dominios elegidos', () => {
+    const { emailDomains } = eventSettingsSchema.parse({
+      ...settings,
+      emailDomains: ['@Empresa.com', '*.edu.bo'],
+    });
+    expect(emailDomains).toEqual(['empresa.com', '*.edu.bo']);
+    const isAllowed = (email: string) => isEmailAllowed(email, emailDomains);
+    expect(
+      ['ana@empresa.com', 'ana@EMPRESA.COM', 'ana@umsa.edu.bo', 'ana@fcpn.umsa.edu.bo'].filter(isAllowed),
+    ).toHaveLength(4);
+    expect(
+      ['ana@otra.com', 'ana@sub.empresa.com', 'ana@edu.bo', 'ana@falsaempresa.com'].filter(isAllowed),
+    ).toEqual([]);
+    expect(isEmailAllowed('ana@otra.com', [])).toBe(true);
+    expect(formErrors(eventSettingsSchema, { ...settings, emailDomains: ['empresa'] })).toEqual({
+      'emailDomains.0': 'Escribe dominios como empresa.com o *.edu.bo',
+    });
   });
 });
 

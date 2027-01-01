@@ -1,13 +1,16 @@
 import {
+  changeEmailSchema,
   changePasswordSchema,
   type InvitationInfo,
   type Join,
   joinSchema,
+  type MyAccount,
+  myAccountSchema,
   newPasswordSchema,
   type SessionInfo,
   signInSchema,
 } from '@innovaverso/contracts';
-import { Body, Controller, Delete, Get, HttpCode, Param, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Req, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { asc, eq } from 'drizzle-orm';
 import type { Request, Response } from 'express';
@@ -16,8 +19,10 @@ import { z as schema } from 'zod';
 import { Access } from '../core/access.js';
 import { CurrentUser, Org, type OrgContext, type SessionUser } from '../core/context.js';
 import { Database } from '../core/database.js';
+import { Limits } from '../core/limits.js';
 import { memberships, organizations } from '../database/schema.js';
 import { AuthService } from './auth.service.js';
+import { MyAccountService } from './my-account.service.js';
 import { RegistrationService } from './registration.service.js';
 
 const passSchema = schema.object({ token: schema.string().min(10).max(200) });
@@ -30,6 +35,7 @@ export class SessionController {
     private readonly auth: AuthService,
     private readonly registration: RegistrationService,
     private readonly db: Database,
+    private readonly limits: Limits,
   ) {}
 
   /** Quién tiene la sesión abierta y qué páginas puede administrar o visitar. */
@@ -93,6 +99,39 @@ export class SessionController {
     @Res({ passthrough: true }) response: Response,
   ): Promise<void> {
     await this.auth.changePassword(request, response, body.currentPassword, body.newPassword);
+  }
+
+  @Put('email')
+  @HttpCode(204)
+  @Access('session')
+  async changeEmail(
+    @CurrentUser() user: SessionUser | null,
+    @Body({ schema: changeEmailSchema }) body: z.output<typeof changeEmailSchema>,
+  ): Promise<void> {
+    await this.limits.hit(`correo:${user!.id}`, 10, 15 * 60, 'Demasiados intentos.');
+    await this.auth.changeEmail(user!, body.email, body.password);
+  }
+}
+
+/** La propia cuenta dentro de una organización. */
+@ApiTags('Cuentas')
+@Controller('o/:slug/me')
+@Access('player')
+export class MyAccountController {
+  constructor(private readonly account: MyAccountService) {}
+
+  @Get()
+  show(@Org() ctx: OrgContext): MyAccount {
+    return this.account.show(ctx);
+  }
+
+  @Put()
+  @HttpCode(204)
+  update(
+    @Org() ctx: OrgContext,
+    @Body({ schema: myAccountSchema }) body: z.output<typeof myAccountSchema>,
+  ): Promise<void> {
+    return this.account.update(ctx, body);
   }
 }
 

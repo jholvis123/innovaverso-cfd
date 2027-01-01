@@ -10,6 +10,9 @@ export function eventSummary(event: EventRow, divisions: Division[]): EventSumma
     mode: event.mode,
     registration: event.registration,
     maxTeamSize: event.maxTeamSize,
+    emailDomains: event.emailDomains,
+    teamCreation: event.teamCreation,
+    nameChanges: event.nameChanges,
     startsAt: event.startsAt.toISOString(),
     endsAt: event.endsAt.toISOString(),
     freezeAt: event.freezeAt?.toISOString() ?? null,
@@ -24,6 +27,8 @@ export const adminEvent = (event: EventRow, divisions: Division[]): AdminEvent =
   ...eventSummary(event, divisions),
   joinCode: event.joinCode,
   paused: event.paused,
+  maxPeople: event.maxPeople,
+  maxTeams: event.maxTeams,
 });
 
 /** Hora a la que quedó congelado el marcador público, o `null` si se mueve con normalidad. */

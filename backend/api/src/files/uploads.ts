@@ -20,6 +20,7 @@ const megabyte = 1024 * 1024;
 export const maxChallengeFile = 100 * megabyte;
 export const maxSite = 20 * megabyte;
 export const maxLogo = 2 * megabyte;
+export const maxList = 5 * megabyte;
 
 /** Lo subido va primero a una carpeta temporal del disco, sin ocupar memoria. */
 @Injectable()

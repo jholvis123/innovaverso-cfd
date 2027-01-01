@@ -11,14 +11,14 @@ import { eq, inArray, sql } from 'drizzle-orm';
 import type { Request, Response } from 'express';
 import { AuthService } from '../accounts/auth.service.js';
 import { audit } from '../core/audit.js';
-import type { OrgContext, SessionUser } from '../core/context.js';
+import { isIncomplete, type OrgContext, type SessionUser } from '../core/context.js';
 import { Database, type Tx } from '../core/database.js';
 import { Directory } from '../core/directory.js';
 import { ApiError, badField, isDuplicate } from '../core/errors.js';
 import { Limits } from '../core/limits.js';
 import { LiveBus } from '../core/live-bus.js';
 import { newCode } from '../core/secrets.js';
-import { divisions, events, memberships, organizations } from '../database/schema.js';
+import { divisions, events, memberships, organizations, participants } from '../database/schema.js';
 import { eventSummary } from '../events/event-view.js';
 import { FileStorage } from '../files/file-storage.js';
 import { detectImage, discard, type UploadedFileInfo } from '../files/uploads.js';
@@ -120,7 +120,7 @@ export class OrganizationsService {
     return { slug: input.slug };
   }
 
-  profile(ctx: OrgContext): OrgProfile {
+  async profile(ctx: OrgContext): Promise<OrgProfile> {
     const { org, user, member, participant } = ctx;
     return {
       slug: org.slug,
@@ -132,6 +132,8 @@ export class OrganizationsService {
       welcome: org.welcome,
       logoUrl: org.logoKey ? `/api/v1/o/${org.slug}/logo/${logoVersion(org.logoKey)}` : null,
       event: eventSummary(ctx.event, ctx.divisions),
+      full: await this.isFull(ctx),
+      fields: ctx.fields,
       viewer: user && {
         userId: user.id,
         name: member?.displayName ?? user.name,
@@ -142,9 +144,20 @@ export class OrganizationsService {
         team: participant?.team
           ? { id: participant.team.id, name: participant.team.name, isCaptain: participant.isCaptain }
           : null,
+        incomplete: isIncomplete(ctx),
       },
       now: new Date().toISOString(),
     };
+  }
+
+  /** Solo le importa a quien todavía se puede inscribir por su cuenta. */
+  private async isFull({ org, event, participant }: OrgContext): Promise<boolean> {
+    const { maxPeople, registration } = event;
+    if (maxPeople === null || participant || !['open', 'code'].includes(registration)) return false;
+    const people = await this.db.org(org.id, (tx) =>
+      tx.$count(participants, eq(participants.eventId, event.id)),
+    );
+    return people >= maxPeople;
   }
 
   async updateBrand(ctx: OrgContext, input: BrandInput): Promise<void> {

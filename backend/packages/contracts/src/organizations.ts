@@ -3,6 +3,7 @@ import { type Role, signUpSchema } from './accounts.js';
 import type { Difficulty } from './challenges.js';
 import { lineSchema, textSchema } from './common.js';
 import { type EventSummary, newEventSchema } from './events.js';
+import type { CustomFields } from './fields.js';
 
 export const ORG_KINDS = ['company', 'institute', 'school', 'university'] as const;
 export type OrgKind = (typeof ORG_KINDS)[number];
@@ -141,6 +142,8 @@ export interface Viewer {
   /** Está inscrita en el evento actual. */
   enrolled: boolean;
   team: { id: string; name: string; isCaptain: boolean } | null;
+  /** Le faltan datos obligatorios: tiene que completarlos antes de ver los retos. */
+  incomplete: boolean;
 }
 
 export interface OrgProfile {
@@ -153,6 +156,10 @@ export interface OrgProfile {
   welcome: string;
   logoUrl: string | null;
   event: EventSummary;
+  /** Ya no caben más personas en el evento. */
+  full: boolean;
+  /** Datos que se piden a cada persona y a cada equipo. */
+  fields: CustomFields;
   viewer: Viewer | null;
   /** Hora del servidor, para que las cuentas atrás no dependan del reloj de cada equipo. */
   now: string;
