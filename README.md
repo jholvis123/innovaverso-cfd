@@ -20,7 +20,7 @@ Para verla con datos, `npm run demo` crea dos páginas inventadas: <http://ejemp
 
 - **Tu página:** dirección propia, logotipo, cuatro colores y aspecto claro u oscuro.
 - **Retos:** 15 listos para usar en 5 categorías, y un editor para crear los tuyos con archivos de hasta 100 MB, pistas, requisitos y puntos fijos o que bajan con los aciertos.
-- **Retos web sin Docker:** cinco plantillas. Cada equipo recibe su propia copia del sitio y una respuesta distinta, así copiar la de otro equipo no sirve y queda registrado.
+- **Retos web sin Docker:** cinco sitios listos para usar, o la página de cada organización, en HTML o PHP, subida en un `.zip`. Cada equipo recibe su propia copia y una respuesta distinta, así copiar la de otro equipo no sirve y queda registrado. Un reto que ya está en otro servidor se enlaza.
 - **Competencia:** individual o por equipos, con divisiones para cursos o áreas, marcador en vivo, modo pantalla para proyectar y opción de congelarlo antes del final.
 - **Inscripción:** con un código y sin pedir correo, abierta, por invitación o cerrada.
 - **Administración:** resumen con lo que necesita atención, pausa de envíos, avisos, corrección de puntos, informe por categoría y división, descargas para hoja de cálculo y registro de cambios. Hay cuatro permisos: propietario, administrador, autor de retos y participante.
@@ -51,7 +51,9 @@ Las pruebas usan una base, unos archivos y unas claves que se borran al terminar
 | `frontend/`                   | La web: Next.js, React y Tailwind CSS                                                             |
 | `backend/api/`                | La API: NestJS, Drizzle y PostgreSQL 18                                                           |
 | `backend/challenges/`         | Los retos web: un programa aparte y en otro dominio, para que un ataque no llegue a la plataforma |
+| `backend/php-runner/`         | El motor que ejecuta las páginas PHP de los retos, aislado de todo lo demás                       |
 | `backend/packages/contracts/` | Tipos y validaciones que comparten la web y la API                                                |
+| `backend/packages/sites/`     | Abre y revisa las páginas que suben las organizaciones                                            |
 | `backend/scripts/`            | Arranque, datos de ejemplo, copias de seguridad y pruebas                                         |
 
 ## Rendimiento
@@ -69,14 +71,14 @@ Medido el 31 de diciembre de 2026 con `npm run test:load`, en un equipo de 16 n�
 - **Correos:** no se envían. Quien olvida su contraseña pide un enlace nuevo a la organización.
 - **Segundo factor y acceso con la cuenta de la institución.**
 - **Varios servidores a la vez:** los archivos se guardan en el disco y los retos web en memoria, así que todo corre en uno.
-- **Retos web con código propio:** por ahora salen de las plantillas o se enlazan si están en otro sitio.
 - **Importar un evento desde CTFd.**
 - **Panel de INNOVA VERSO:** planes, cobros y una vista de todas las organizaciones.
 
 ## Más información
 
+- [Retos web: crear uno propio y cómo funcionan](backend/docs/retos-web.md)
 - [Trabajar en local](backend/docs/operacion-local.md)
 - [Publicar la plataforma y cuidar las copias](backend/docs/publicacion.md)
 - [Seguridad](backend/docs/seguridad.md)
 
-Autor: Yhon Elvis. © 2026 INNOVA VERSO. Todos los derechos reservados.
+Autor: Yhon Elvis. © 2026 INNOVA VERSO. Todos los derechos reservados, salvo `backend/php-runner`, que tiene licencia GPL 2.0 o posterior.

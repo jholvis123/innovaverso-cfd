@@ -37,6 +37,8 @@ Sirve Caddy, nginx o cualquier otro que haga esto:
 
 Los puertos 3000, 4000, 4100 y 54329 solo escuchan en el propio servidor. No los abras a internet.
 
+Si alguna organización va a usar [páginas propias en PHP](retos-web.md), cuenta con 1,5 GB de memoria más para ellas.
+
 ## Base de datos
 
 La que viene con el proyecto sirve para probar y para eventos pequeños. Para usar un PostgreSQL 18 propio, crea la base y sus dos usuarios:
@@ -67,7 +69,7 @@ Al terminar, comprueba que se abre la portada, que puedes crear una página y qu
 
 Con `npm run start`, la plataforma guarda una copia al día, desde las tres de la madrugada o al encenderse si a esa hora estaba apagada. Quedan en la carpeta `diarias` de `BACKUPS_DIR`, que por defecto es `backend/.data/copias`, y se conservan las últimas 14. Los archivos que no cambian se comparten entre copias, así que cada una ocupa solo lo nuevo.
 
-Cada copia lleva las organizaciones, las cuentas, los retos, los envíos y los archivos. No lleva las sesiones abiertas ni las claves.
+Cada copia lleva las organizaciones, las cuentas, los retos, sus páginas, los envíos y los archivos. No lleva las sesiones abiertas ni las claves.
 
 - **Pon `BACKUPS_DIR` en otro disco** y lleva una copia a otro equipo de vez en cuando. Tienen datos personales y las respuestas de los retos: guárdalas en privado.
 - **Guarda aparte `backend/.env`.** De sus claves salen las respuestas de los retos web.
